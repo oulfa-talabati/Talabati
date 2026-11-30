@@ -724,6 +724,7 @@ const I18N = (function () {
     'يدفعها الزبون، ولا تدخل في الربح': 'Payée par le client, hors bénéfice',
     'اكتبيها يدويًا لهذا الزبون': 'À saisir à la main pour ce client',
     'ضريبة البريد (دج': 'Frais postaux (DA', 'ضريبة البريد': 'Frais postaux',
+    'سعر بيع الدولار': 'Prix de vente du dollar', 'سعر بيع الأورو': 'Prix de vente de l’euro',
     'صباح الخير': 'Bonjour', 'مساء الخير': 'Bonsoir',
     'الأحد': 'Dimanche', 'الإثنين': 'Lundi', 'الثلاثاء': 'Mardi', 'الأربعاء': 'Mercredi', 'الخميس': 'Jeudi', 'الجمعة': 'Vendredi', 'السبت': 'Samedi',
     'تُرسل مباشرة للزبون: بدون توصيل منكِ عادةً': 'Envoyée directement au client : généralement sans livraison de votre part',
@@ -1490,14 +1491,14 @@ function openSitePay(id) {
   const o = byId('orders', id);
   sitePaySheet('الدفع للموقع · ' + o.no, o, TB.productCost(o).fx,
     v => previewIdx(S.orders.filter(x => x.id !== id).concat([Object.assign(clean(o), v)]), S.groups).calc[id].profit,
-    async v => { const n = clean(o); if (v) { Object.assign(n, v); if (TB.st(n) === 'new') { n.status = 'ordered'; n.statusDate = TB.today(); } } else { delete n.eurPaid; delete n.eurDate; } await put('orders', n); });
+    async v => { const n = clean(o); if (v) { Object.assign(n, v); } else { delete n.eurPaid; delete n.eurDate; } await put('orders', n); });
 }
 function openGroupSitePay(gid) {
   const g = byId('groups', gid), t = TB.groupSummary(S, IDX, g);
   sitePaySheet('الدفع للموقع · ' + (g.name || g.no), g, t.usd,
     v => { const ix = previewIdx(S.orders, S.groups.filter(x => x.id !== gid).concat([Object.assign(clean(g), v)])); const r = TB.groupSummary(S, ix, g); return r.profitOk ? r.profit : null; },
     async v => { const n = clean(g); if (v) Object.assign(n, v); else { delete n.eurPaid; delete n.eurDate; } await put('groups', n);
-      if (v) for (const o of S.orders.filter(x => x.groupId === gid && TB.st(x) === 'new')) { const m = clean(o); m.status = 'ordered'; m.statusDate = TB.today(); await put('orders', m); } });
+      });
 }
 async function setStatus(id, s) {
   const o = clean(byId('orders', id)); if (TB.st(o) === s && o.status === s) return;
@@ -1535,7 +1536,11 @@ function openOrderForm(id, preset) {
     if (t.id === 'custQ') { F._cq = t.value; $('#sugg', el).outerHTML = suggBox(F); }
     live();
   });
-  el.addEventListener('click', e => { const b = e.target.closest('[data-shipto]'); if (b) { F.shipTo = b.dataset.shipto; redraw(); } });
+  el.addEventListener('click', e => { const b = e.target.closest('[data-shipto]'); if (!b || F.shipTo === b.dataset.shipto) return;
+    F.shipTo = b.dataset.shipto;
+    // sent straight to the customer: no delivery and no postal fee; back to me: the usual postal fee again
+    if (F.shipTo === 'direct') { F.shipCost = ''; F.postFee = ''; } else if (!F.groupId && (F.postFee === '' || F.postFee == null)) F.postFee = settings().postFee ?? 130;
+    redraw(); live(); });
   el.addEventListener('change', async e => {
     if (e.target.dataset.k === 'currency') { F.fxRate = rateFor(F.currency, settings()); redraw(); }
     if (e.target.id === 'fOld') { F._old = e.target.checked; if (!F._old) { delete F.payCur; delete F.manualProfit; if (!F.euroRate) F.euroRate = settings().euroRate; } redraw(); live(); }
@@ -1593,10 +1598,10 @@ function orderForm(F, ex) {
   <div class="box"><span class="box-t">الحساب</span>
     <div class="grid2">
       <div class="f"><label for="fCur">العملة</label><select id="fCur" data-k="currency" ${g ? 'disabled' : ''}>${['DZD', 'EUR', 'USD'].map(x => `<option ${F.currency === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
-      ${foreign ? `<div class="f"><label for="fFx">سعر البيع للزبون (دج لكل 1 ${esc(F.currency)})</label><input id="fFx" data-k="fxRate" inputmode="decimal" value="${esc(F.fxRate)}" ${g ? 'disabled' : ''}></div>` : '<div></div>'}
-      <div class="f"><label for="fShip">التوصيل للولاية (دج)</label><input id="fShip" data-k="shipCost" inputmode="decimal" value="${esc(F.shipCost ?? '')}" placeholder="0"><span class="hint">${F.shipTo === 'direct' ? 'تُرسل مباشرة للزبون: بدون توصيل منكِ عادةً' : (cu ? cu.wilaya : F._nc && F._nc.wilaya) === 'باتنة' ? 'الزبون في باتنة: بدون توصيل عادةً' : 'للزبائن خارج ولاية باتنة'}</span></div>
+      ${foreign ? `<div class="f"><label for="fFx">${F.currency === 'EUR' ? 'سعر بيع الأورو' : 'سعر بيع الدولار'} (دج)</label><input id="fFx" data-k="fxRate" inputmode="decimal" value="${esc(F.fxRate)}" ${g ? 'disabled' : ''}></div>` : '<div></div>'}
+      ${F.shipTo === 'direct' ? '' : `      <div class="f"><label for="fShip">التوصيل للولاية (دج)</label><input id="fShip" data-k="shipCost" inputmode="decimal" value="${esc(F.shipCost ?? '')}" placeholder="0"><span class="hint">${F.shipTo === 'direct' ? 'تُرسل مباشرة للزبون: بدون توصيل منكِ عادةً' : (cu ? cu.wilaya : F._nc && F._nc.wilaya) === 'باتنة' ? 'الزبون في باتنة: بدون توصيل عادةً' : 'للزبائن خارج ولاية باتنة'}</span></div>`}
       <div class="f"><label for="fComm">عمولتي (دج) *</label><input id="fComm" data-k="commission" inputmode="decimal" value="${esc(F.commission)}"></div>
-      <div class="f"><label for="fPost">ضريبة البريد (دج)</label><input id="fPost" data-k="postFee" inputmode="decimal" value="${esc(F.postFee ?? '')}" placeholder="0"><span class="hint">${g ? 'اكتبيها يدويًا لهذا الزبون' : 'يدفعها الزبون، ولا تدخل في الربح'}</span></div>
+      ${F.shipTo === 'direct' ? '<p class="xs muted" style="margin:0;grid-column:1/-1">تُرسل مباشرة للزبون: بدون توصيل وبدون ضريبة البريد.</p>' : `      <div class="f"><label for="fPost">ضريبة البريد (دج)</label><input id="fPost" data-k="postFee" inputmode="decimal" value="${esc(F.postFee ?? '')}" placeholder="0"><span class="hint">${g ? 'اكتبيها يدويًا لهذا الزبون' : 'يدفعها الزبون، ولا تدخل في الربح'}</span></div>`}
     </div>
     ${!g ? (() => { const usd = F.payCur === 'USD', old = F._old || usd || (F.manualProfit != null && F.manualProfit !== '');
       return `<div class="grid2"><div class="f"><label for="fEur">دفعت للموقع (${usd ? '$' : '€'})</label><input id="fEur" data-k="eurPaid" inputmode="decimal" value="${esc(F.eurPaid ?? '')}" placeholder="اتركه فارغًا إن لم تدفع بعد"></div><div class="f"><label for="fER">${usd ? 'سعر الدولار (دج)' : 'سعر الأورو (دج)'}</label><input id="fER" data-k="euroRate" inputmode="decimal" value="${esc(F.euroRate ?? '')}"></div></div>
@@ -1629,11 +1634,11 @@ async function saveOrder(F, ex) {
   }
   const removed = F._removed.slice();
   const o = clean(F); ['_pay', '_method', '_nc', '_cq', '_total', '_link', '_names', '_new', '_removed', '_old'].forEach(k => delete o[k]);
-  o.siteCode = (o.siteCode || '').trim(); if (o.shipTo !== 'direct') o.shipTo = 'me';
+  o.siteCode = (o.siteCode || '').trim(); if (o.shipTo !== 'direct') o.shipTo = 'me'; else { delete o.shipCost; delete o.postFee; }
   if (o.payCur !== 'USD' || o.groupId) delete o.payCur;
   if (N(o.manualProfit) === null || o.groupId) delete o.manualProfit; else o.manualProfit = N(o.manualProfit);
   if (o.groupId) { delete o.eurPaid; delete o.euroRate; delete o.eurDate; }
-  else if (N(o.eurPaid) !== null) { o.eurPaid = N(o.eurPaid); o.euroRate = N(o.euroRate); if (!o.eurDate) o.eurDate = o.date || TB.today(); if (o.status === 'new') o.status = 'ordered'; }
+  else if (N(o.eurPaid) !== null) { o.eurPaid = N(o.eurPaid); o.euroRate = N(o.euroRate); if (!o.eurDate) o.eurDate = o.date || TB.today(); }
   else { delete o.eurPaid; delete o.eurDate; }
   if (!ex) { o.no = TB.nextNo(S.orders.filter(x => !x.demo), '', 4); o.statusDate = o.date; o.createdAt = new Date().toISOString(); o.by = by(); }
   else if (TB.st(ex) !== o.status) o.statusDate = TB.today();
