@@ -1008,7 +1008,7 @@ function fmtRaw(n) {
 // numbers wrapped in a left-to-right isolate so "1 000" never flips to "000 1" inside Arabic text
 const fmtN = n => { const s = fmtRaw(n); return s === '—' ? s : '\u202A' + s + '\u202C'; };
 const money = (n, cls) => n === null || n === undefined ? '<span class="tag warn">ناقص</span>' : `<span class="num ${cls || ''}">${fmtN(n)}</span> <small>دج</small>`;
-const moneyT = n => n === null || n === undefined ? '…' : fmtN(n).replace(/ /g, ' ') + ' دج';
+const moneyT = n => n === null || n === undefined ? '…' : fmtN(n).replace(/ /g, '\u00a0') + ' دج';
 const fmtD = d => d ? `<span class="num">${d.split('-').reverse().join('/')}</span>` : '—';
 const DAYS = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 function paintGreeting() {
@@ -1279,7 +1279,7 @@ function viewHome() {
     <div class="m"><div class="l">باقي على الزبائن</div><div class="v">${money(all.receivable, all.receivable ? 'bad' : '')}</div></div>
   </div><p class="xs muted">الربح = (سعر الموقع $ × ${esc(settings().sellRate)}) − (المدفوع € × ${esc(settings().euroRate)}) + العمولة. يُحسب عند تسجيل الدفع للموقع بالأورو.${all.waitingSite ? ` <b>${all.waitingSite} طلبية لم يُسجَّل دفعها للموقع بعد.</b>` : ''}</p></section>
   <section class="list"><h3>تحتاج متابعة ${att.length ? `<span class="muted small">(${att.length})</span>` : ''}</h3>
-    ${att.length ? att.slice(0, 8).map(([o, txt]) => `<button class="item" data-order="${o.id}"><div class="row between"><span class="t">${esc(custName(o))} · <span class="num">${esc(o.no)}</span></span>${pill(IDX.calc[o.id].status)}</div><div class="small">${esc(txt)}</div></button>`).join('') : '<p class="small muted">لا شيء. كل الطلبيات تحت السيطرة.</p>'}
+    ${att.length ? att.slice(0, 8).map(([o, txt]) => `<div class="orow"><span class="ono num" aria-label="رقم الطلبية">${esc(o.no || '')}</span><button class="item" data-order="${o.id}"><div class="row between"><span class="t">${esc(custName(o))}</span>${pill(IDX.calc[o.id].status)}</div><div class="small">${esc(txt)}</div></button></div>`).join('') : '<p class="small muted">لا شيء. كل الطلبيات تحت السيطرة.</p>'}
   </section>
   <section class="list"><div class="row between"><h3>آخر الطلبيات</h3><div class="row"><button class="icon-btn sm-icon" data-act="toggleRecent" aria-expanded="${!ui.hideRecent}" aria-label="${ui.hideRecent ? 'إظهار' : 'إخفاء'}" title="${ui.hideRecent ? 'إظهار' : 'إخفاء'}">${ico(ui.hideRecent ? 'eye' : 'eyeOff')}</button><button class="icon-btn sm-icon" data-act="toggleRecentSort" aria-label="${ui.recentOld ? 'الترتيب: الأقدم أولًا، اضغطي للأحدث أولًا' : 'الترتيب: الأحدث أولًا، اضغطي للأقدم أولًا'}" title="${ui.recentOld ? 'الأقدم أولًا' : 'الأحدث أولًا'}">${ico(ui.recentOld ? 'sortUp' : 'sortDown')}</button></div></div>
     ${ui.hideRecent ? '' : S.orders.length ? (l => ui.recentOld ? l.reverse() : l)(S.orders.filter(o => { const c = IDX.calc[o.id]; return !(c.status === 'delivered' && c.rest !== null && c.rest <= 0); }).sort(sortOrders).slice(0, 5)).map(orderCard).join('') : empty('لا توجد طلبيات بعد.')}
@@ -2094,7 +2094,7 @@ async function makePdf(rep, filename) {
 async function saveReport(filename, blob, n) {
   saveBlob(filename, blob); toast(`حُفظ التقرير (${n} صفحة). افتحه واطبعه.`, 4000);
 }
-const nm = v => v === null || v === undefined ? '—' : fmtRaw(v).replace(/ /g, ' ');
+const nm = v => v === null || v === undefined ? '—' : fmtRaw(v).replace(/ /g, '\u00a0');
 const restTxt = v => v !== null && v !== undefined && v < 0 ? 'له ' + nm(-v) : nm(v);
 const dmy = d => d ? d.split('-').reverse().join('/') : '';
 function printProfits() {
