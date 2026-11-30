@@ -582,7 +582,7 @@ const I18N = (function () {
     'لم تسجّل المبلغ المدفوع للموقع بالأورو': 'Montant payé au site en euros non saisi',
     'اكتب عمولتك (0 إن لم تكن هناك عمولة': 'Saisissez votre commission (0 s’il n’y en a pas',
     'تعذّر رفع صورة السلة. حاول مرة أخرى': 'Impossible d’envoyer la photo du panier. Réessayez',
-    'طلبتها منذ أكثر من 25 يومًا ولم تصل': 'Commandée il y a plus de 25 jours et pas encore arrivée',
+    'طلبتها منذ أكثر من 50 يومًا ولم تصل': 'Commandée il y a plus de 50 jours et pas encore arrivée',
     'فشل حفظ آخر تعديل. تحقق من الاتصال': 'Échec de l’enregistrement de la dernière modification. Vérifiez la connexion',
     'اختر زبونًا أو اكتب اسم زبون جديد': 'Choisissez un client ou saisissez le nom d’un nouveau client',
     'حذف هذه الصورة من السلة المشتركة؟': 'Supprimer cette photo du panier commun ?',
@@ -725,6 +725,11 @@ const I18N = (function () {
     'اكتبيها يدويًا لهذا الزبون': 'À saisir à la main pour ce client',
     'ضريبة البريد (دج': 'Frais postaux (DA', 'ضريبة البريد': 'Frais postaux',
     'سعر بيع الدولار': 'Prix de vente du dollar', 'سعر بيع الأورو': 'Prix de vente de l’euro',
+    'الاسم الذي يظهر في الطلبيات': 'Nom affiché sur les commandes', 'حفظ الأسماء': 'Enregistrer les noms', 'حُفظت الأسماء': 'Noms enregistrés',
+    'صاحبة التطبيق': 'Propriétaire', 'المشرفون': 'Administrateurs',
+    'أنتِ ترين الأسماء دائمًا. إذا أزلتِ العلامة تختفي عن باقي المشرفين فقط': 'Vous voyez toujours les noms. Si vous décochez, ils sont masqués pour les autres administrateurs uniquement',
+    'المشرفون يرون اسم من أضاف كل طلبية': 'Les administrateurs voient qui a ajouté chaque commande',
+    'أُخفيت الأسماء عن المشرفين': 'Noms masqués pour les administrateurs', 'المشرفون يرون الأسماء': 'Les administrateurs voient les noms',
     'صباح الخير': 'Bonjour', 'مساء الخير': 'Bonsoir',
     'الأحد': 'Dimanche', 'الإثنين': 'Lundi', 'الثلاثاء': 'Mardi', 'الأربعاء': 'Mercredi', 'الخميس': 'Jeudi', 'الجمعة': 'Vendredi', 'السبت': 'Samedi',
     'تُرسل مباشرة للزبون: بدون توصيل منكِ عادةً': 'Envoyée directement au client : généralement sans livraison de votre part',
@@ -1100,7 +1105,11 @@ async function putSettings(p) {
 /* ========== Firebase: Google sign-in and admins ========== */
 const FB_CFG = window.TALABATI_FIREBASE || null;
 const OWNER = String(window.TALABATI_OWNER || '').trim().toLowerCase();
-let auth = null, me = null, admins = [], unsubs = [];
+let auth = null, me = null, admins = [], adminNames = {}, showBy = true, unsubs = [];
+// the owner always sees who added an order; the other admins only when she allows it
+const canSeeBy = () => isOwner() || showBy;
+// the name shown for whoever added an order: the name the owner chose for that e-mail, otherwise the part before @
+const whoName = e => !e ? '' : (adminNames[String(e).toLowerCase()] || String(e).split('@')[0]);
 const isOwner = () => !!me && (me.email || '').toLowerCase() === OWNER;
 function showGate(kind, extra) {
   const g = $('#gate'); g.hidden = false;
@@ -1129,7 +1138,7 @@ function stopStore() { while (sheets.length) closeSheet(); unsubs.forEach(u => {
 async function checkAccess() {
   showGate('checking');
   const db = firebase.firestore();
-  try { const snap = await db.doc('meta/admins').get(); admins = (snap.exists && snap.data().emails) || []; startStore(db); }
+  try { const snap = await db.doc('meta/admins').get(); admins = (snap.exists && snap.data().emails) || []; adminNames = (snap.exists && snap.data().names) || {}; showBy = !(snap.exists && snap.data().showBy === false); startStore(db); }
   catch (e) { if (e.code === 'permission-denied') showGate('denied'); else showGate('error', e.message); }
 }
 function startStore(db) {
@@ -1141,7 +1150,7 @@ function startStore(db) {
     S[col] = snap.docs.map(d => Object.assign({}, d.data(), { id: d.id })); one(col); changed();
   }, fail(col))));
   unsubs.push(db.doc('meta/settings').onSnapshot(s => { S.settings = s.exists ? s.data() : {}; one('meta'); changed(); }, fail('meta')));
-  unsubs.push(db.doc('meta/admins').onSnapshot(s => { admins = (s.exists && s.data().emails) || []; refreshSheets(); }, () => {}));
+  unsubs.push(db.doc('meta/admins').onSnapshot(s => { admins = (s.exists && s.data().emails) || []; adminNames = (s.exists && s.data().names) || {}; showBy = !(s.exists && s.data().showBy === false); render(); refreshSheets(); }, () => {}));
 }
 function initStore() {
   if (!window.firebase || !FB_CFG || !FB_CFG.apiKey || /PASTE|ضع/.test(FB_CFG.apiKey) || !OWNER || OWNER.indexOf('@') < 0) { showGate('setup'); return; }
@@ -1263,7 +1272,7 @@ function needsAttention() {
     else if (c.status === 'arrived' && c.rest > 0) out.push([o, `وصلت وباقي عليه ${moneyT(c.rest)}`]);
     else if (c.status === 'delivered' && c.rest > 0) out.push([o, `سُلّمت وباقي عليه ${moneyT(c.rest)}`]);
     else if (!o.groupId && !c.paidSite && (c.status === 'ordered' || c.status === 'transit' || c.status === 'arrived' || c.status === 'delivered')) out.push([o, 'لم تسجّل المبلغ المدفوع للموقع بالأورو']);
-    else if ((c.status === 'ordered' || c.status === 'transit') && o.date && TB.addDays(o.eurDate || o.date, 25) < t) out.push([o, 'طلبتها منذ أكثر من 25 يومًا ولم تصل']);
+    else if ((c.status === 'ordered' || c.status === 'transit') && o.date && TB.addDays(o.eurDate || o.date, 50) < t) out.push([o, 'طلبتها منذ أكثر من 50 يومًا ولم تصل']);
   });
   return out;
 }
@@ -1402,7 +1411,7 @@ function orderDetail(id) {
   const c = IDX.calc[o.id], cu = custOf(o), g = o.groupId && byId('groups', o.groupId);
   const pays = S.txns.filter(t => t.orderId === o.id && (t.type === 'cust_pay' || t.type === 'cust_refund')).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
   const wa = cu && waLink(cu.phone, custMsg(o));
-  return `<div class="row between"><b class="num">${esc(o.no)}</b><span class="xs muted">${o.by ? `<span dir="ltr">${esc(o.by.split('@')[0])}</span> · ` : ''}${fmtD(o.date)}${g ? ` · <button class="btn sm" data-group="${g.id}" style="padding:2px 8px">${esc(g.name || g.no)}</button>` : ''}</span></div>
+  return `<div class="row between"><b class="num">${esc(o.no)}</b><span class="xs muted">${o.by && canSeeBy() ? `<bdi>${esc(whoName(o.by))}</bdi> · ` : ''}${fmtD(o.date)}${g ? ` · <button class="btn sm" data-group="${g.id}" style="padding:2px 8px">${esc(g.name || g.no)}</button>` : ''}</span></div>
   ${statusTrack(o, c)}
   ${!c.complete ? `<div class="banner warn">الحساب ناقص: ${c.missing.join('، ')}. عدّل الطلبية لإكماله.</div>` : ''}
   ${c.status === 'cancelled' && c.paid > 0 ? `<div class="banner warn"><span class="grow">الزبون دفع ${moneyT(c.paid)}. هل أرجعتها له؟</span><button class="btn sm" data-act="refund" data-id="${o.id}">نعم، سجّل الإرجاع</button></div>` : ''}
@@ -1812,7 +1821,8 @@ function openSettings() {
       $('[data-savesettings]', el).onclick = async () => { await putSettings({ sellRate: N($('#sS', el).value) ?? 260, euroRate: N($('#sE', el).value) ?? 280, commission: N($('#sK', el).value) ?? 500, postFee: N($('#sP', el).value) ?? 0, currency: $('#sC', el).value }); toast('تم الحفظ'); };
       $('#sL', el).onchange = e => I18N.set(e.target.value);
       $('[data-backup]', el).onclick = backup;
-      el.addEventListener('click', ev => { const b = ev.target.closest('[data-rmadmin]'); if (b) setAdmins(admins.filter(x => x !== b.dataset.rmadmin)).then(() => { $('#adminsBox', el).innerHTML = adminsBox(); }); if (ev.target.closest('[data-addadmin]')) { const v = $('#newAdmin', el).value.trim().toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { toast('اكتب بريدًا صحيحًا'); return; } if (admins.includes(v) || v === OWNER) { toast('هذا البريد مضاف مسبقًا'); return; } setAdmins(admins.concat([v])).then(() => { $('#adminsBox', el).innerHTML = adminsBox(); toast('أُضيف المشرف'); }); } });
+      el.addEventListener('change', ev => { if (ev.target.id === 'showBy') { const on = ev.target.checked; setAdmins(admins, adminNames, on).then(() => toast(on ? 'المشرفون يرون الأسماء' : 'أُخفيت الأسماء عن المشرفين')); } });
+      el.addEventListener('click', ev => { const b = ev.target.closest('[data-rmadmin]'); if (b) setAdmins(admins.filter(x => x !== b.dataset.rmadmin)).then(() => { $('#adminsBox', el).innerHTML = adminsBox(); }); if (ev.target.closest('[data-savenames]')) { const names = {}; el.querySelectorAll('[data-aname]').forEach(i => { const v = i.value.trim(); if (v) names[i.dataset.aname] = v.slice(0, 30); }); setAdmins(admins, names).then(() => { $('#adminsBox', el).innerHTML = adminsBox(); toast('حُفظت الأسماء'); }); return; } if (ev.target.closest('[data-addadmin]')) { const v = $('#newAdmin', el).value.trim().toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { toast('اكتب بريدًا صحيحًا'); return; } if (admins.includes(v) || v === OWNER) { toast('هذا البريد مضاف مسبقًا'); return; } setAdmins(admins.concat([v])).then(() => { $('#adminsBox', el).innerHTML = adminsBox(); toast('أُضيف المشرف'); }); } });
       $('#restore', el).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) restore(f); };
     } };
   openSheet(sh);
@@ -1820,11 +1830,16 @@ function openSettings() {
 function adminsBox() {
   const list = [OWNER].concat(admins.filter(x => x !== OWNER));
   return `<span class="box-t">المشرفون</span><p class="xs muted" style="margin:0">كل مشرف يدخل بحساب Google الخاص به ويرى كل الطلبيات ويعدّلها.</p>
-    <div class="list">${list.map(e => `<div class="row between small"><span dir="ltr" class="grow" style="text-align:right;overflow-wrap:anywhere">${esc(e)}</span>${e === OWNER ? '<span class="tag ok">صاحب التطبيق</span>' : isOwner() ? `<button class="btn sm danger" data-rmadmin="${esc(e)}">إزالة</button>` : ''}</div>`).join('')}</div>
+    <div class="list">${list.map(e => `<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px"><div class="row between small"><span dir="ltr" class="grow" style="text-align:right;overflow-wrap:anywhere">${esc(e)}</span>${e === OWNER ? '<span class="tag ok">صاحبة التطبيق</span>' : isOwner() ? `<button class="btn sm danger" data-rmadmin="${esc(e)}">إزالة</button>` : ''}</div>
+      ${isOwner() ? `<div class="f"><label>الاسم الذي يظهر في الطلبيات</label><input data-aname="${esc(e)}" value="${esc(adminNames[e] || '')}" placeholder="${esc(e.split('@')[0])}"></div>` : `<span class="small">الاسم: <b>${esc(whoName(e))}</b></span>`}</div>`).join('')}</div>
+    ${isOwner() ? `<button class="btn" data-savenames>حفظ الأسماء</button>
+    <label class="check"><input type="checkbox" id="showBy" ${showBy ? 'checked' : ''}><span>المشرفون يرون اسم من أضاف كل طلبية</span></label>
+    <p class="xs muted" style="margin:0">أنتِ ترين الأسماء دائمًا. إذا أزلتِ العلامة تختفي عن باقي المشرفين فقط.</p>` : ''}
     ${isOwner() ? `<div class="row"><div class="f grow"><label for="newAdmin">بريد Gmail للمشرف الجديد</label><input id="newAdmin" type="email" dir="ltr" inputmode="email" placeholder="name@gmail.com"></div><button class="btn primary" style="align-self:flex-end" data-addadmin>إضافة</button></div>` : '<p class="xs muted" style="margin:0">صاحب التطبيق فقط يضيف المشرفين أو يزيلهم.</p>'}`;
 }
-async function setAdmins(list) {
-  try { await store.db.doc('meta/admins').set({ emails: list }); admins = list; }
+async function setAdmins(list, names, sb) {
+  names = names || adminNames; sb = sb === undefined ? showBy : sb;
+  try { await store.db.doc('meta/admins').set({ emails: list, names, showBy: sb }); admins = list; adminNames = names; showBy = sb; render(); }
   catch (e) { toast(e.code === 'permission-denied' ? 'صاحب التطبيق فقط يغيّر المشرفين' : 'تعذّر الحفظ', 4000); }
 }
 function saveBlob(filename, blob) {
