@@ -316,7 +316,7 @@ var TB = (function () {
   STATUSES.forEach(function (s) { STATUS[s.k] = s; });
   var LEGACY = { await: 'new', confirmed: 'ordered', paid_sup: 'ordered', prep: 'ordered', shipped: 'transit',
     in_dz: 'arrived', office: 'arrived', delivering: 'arrived', problem: 'arrived' };
-  var DEFAULTS = { sellRate: 260, euroRate: 280, commission: 500 };
+  var DEFAULTS = { sellRate: 260, euroRate: 280, commission: 500, postFee: 130 };
   function st(o) { var s = o && o.status; return STATUS[s] ? s : (LEGACY[s] || 'new'); }
 
   function num(v) {
@@ -404,6 +404,8 @@ var TB = (function () {
     // delivery between wilayas, paid by the customer (sites ship for free)
     var ship = num(o.shipCost) || 0;
     var comm = num(o.commission);
+    // fee the post office takes on the transfer; the customer pays it, it is not profit
+    var post = num(o.postFee) || 0;
     // fields kept from the older version so old orders keep their amounts
     var disc = num(o.discount) || 0, deliv = num(o.localDelivery) || 0, byMe = o.deliveryBy === 'me';
     var eur = inGroup ? (idx.eur[o.id] === undefined ? null : idx.eur[o.id]) : num(o.eurPaid);
@@ -418,7 +420,7 @@ var TB = (function () {
     if (ship === null) missing.push('حصة الشحن');
     if (comm === null) missing.push('العمولة');
     var ok = missing.length === 0, cancelled = s === 'cancelled';
-    var due = cancelled ? 0 : (ok ? r2(pc.dzd + ship + comm - disc + (byMe ? 0 : deliv)) : null);
+    var due = cancelled ? 0 : (ok ? r2(pc.dzd + ship + post + comm - disc + (byMe ? 0 : deliv)) : null);
     var paid = idx.paid[o.id] || 0;
     var siteCost = (eur !== null && euroRate !== null) ? r2(eur * euroRate) : null;
     var fxGain = (siteCost !== null && pc.dzd !== null) ? r2(pc.dzd - siteCost) : null;
@@ -433,7 +435,7 @@ var TB = (function () {
       else missing.forEach(function (m) { profitMissing.push(m); });
     }
     return {
-      status: s, productFx: pc.fx, rate: pc.rate, productDzd: pc.dzd, ship: ship, commission: comm,
+      status: s, productFx: pc.fx, rate: pc.rate, productDzd: pc.dzd, ship: ship, post: post, commission: comm,
       discount: disc, delivery: deliv, deliveryByMe: byMe,
       eur: eur, euroRate: euroRate, siteCost: siteCost, fxGain: fxGain, paidSite: paidSite || (manual !== null && !cancelled), payCur: payCur, manual: !cancelled && manual !== null, siteDate: siteDate || null,
       due: due, paid: paid, rest: due === null ? null : r2(due - paid),
@@ -713,6 +715,11 @@ const I18N = (function () {
     'تم حفظ النسخة': 'Sauvegarde enregistrée',
     'المداخيل في': 'Revenus en',
     'في كل بيت فراشة': 'Un papillon dans chaque maison',
+    'اضغطي مرة أخرى للخروج': 'Appuyez encore pour quitter',
+    'تُضاف للطلبيات الفردية الجديدة ويدفعها الزبون': 'Ajoutée aux nouvelles commandes individuelles, payée par le client',
+    'يدفعها الزبون، ولا تدخل في الربح': 'Payée par le client, hors bénéfice',
+    'اكتبيها يدويًا لهذا الزبون': 'À saisir à la main pour ce client',
+    'ضريبة البريد (دج': 'Frais postaux (DA', 'ضريبة البريد': 'Frais postaux',
     'صباح الخير': 'Bonjour', 'مساء الخير': 'Bonsoir',
     'الأحد': 'Dimanche', 'الإثنين': 'Lundi', 'الثلاثاء': 'Mardi', 'الأربعاء': 'Mercredi', 'الخميس': 'Jeudi', 'الجمعة': 'Vendredi', 'السبت': 'Samedi',
     'تُرسل مباشرة للزبون: بدون توصيل منكِ عادةً': 'Envoyée directement au client : généralement sans livraison de votre part',
@@ -1057,7 +1064,7 @@ const S = { customers: [], orders: [], groups: [], txns: [], settings: {} };
 let IDX = TB.buildIndex(S);
 const store = { mode: 'loading', db: null, ready: false, failed: false };
 const byId = (c, id) => S[c].find(x => x.id === id);
-const settings = () => Object.assign({ sellRate: TB.DEFAULTS.sellRate, euroRate: TB.DEFAULTS.euroRate, commission: TB.DEFAULTS.commission, currency: 'USD' }, S.settings || {});
+const settings = () => Object.assign({ sellRate: TB.DEFAULTS.sellRate, euroRate: TB.DEFAULTS.euroRate, commission: TB.DEFAULTS.commission, postFee: TB.DEFAULTS.postFee, currency: 'USD' }, S.settings || {});
 // order numbers follow the order of entry: deleting an order moves every later number down
 function renumber() {
   // the order's date decides the number; when two share a date, the one added first comes first
@@ -1271,7 +1278,7 @@ function viewHome() {
     ${att.length ? att.slice(0, 8).map(([o, txt]) => `<button class="item" data-order="${o.id}"><div class="row between"><span class="t">${esc(custName(o))} · <span class="num">${esc(o.no)}</span></span>${pill(IDX.calc[o.id].status)}</div><div class="small">${esc(txt)}</div></button>`).join('') : '<p class="small muted">لا شيء. كل الطلبيات تحت السيطرة.</p>'}
   </section>
   <section class="list"><div class="row between"><h3>آخر الطلبيات</h3><div class="row"><button class="icon-btn sm-icon" data-act="toggleRecent" aria-expanded="${!ui.hideRecent}" aria-label="${ui.hideRecent ? 'إظهار' : 'إخفاء'}" title="${ui.hideRecent ? 'إظهار' : 'إخفاء'}">${ico(ui.hideRecent ? 'eye' : 'eyeOff')}</button><button class="icon-btn sm-icon" data-act="toggleRecentSort" aria-label="${ui.recentOld ? 'الترتيب: الأقدم أولًا، اضغطي للأحدث أولًا' : 'الترتيب: الأحدث أولًا، اضغطي للأقدم أولًا'}" title="${ui.recentOld ? 'الأقدم أولًا' : 'الأحدث أولًا'}">${ico(ui.recentOld ? 'sortUp' : 'sortDown')}</button></div></div>
-    ${ui.hideRecent ? '' : S.orders.length ? (l => ui.recentOld ? l.reverse() : l)(S.orders.filter(o => { const c = IDX.calc[o.id]; return !(c.status === 'delivered' && c.rest !== null && c.rest <= 0); }).sort(sortOrders).slice(0, 5)).map(orderCard).join('') : empty('لا توجد طلبيات بعد.', '<button class="btn" data-act="loadDemo">تجربة ببيانات وهمية</button>')}
+    ${ui.hideRecent ? '' : S.orders.length ? (l => ui.recentOld ? l.reverse() : l)(S.orders.filter(o => { const c = IDX.calc[o.id]; return !(c.status === 'delivered' && c.rest !== null && c.rest <= 0); }).sort(sortOrders).slice(0, 5)).map(orderCard).join('') : empty('لا توجد طلبيات بعد.')}
   </section>`;
 }
 function matches(o, q) {
@@ -1404,6 +1411,7 @@ function orderDetail(id) {
   <div class="card"><div class="kv">
     <span class="k">سعر الطلبية${(o.currency || 'DZD') !== 'DZD' ? ` <span class="xs num">(${fmtN(c.productFx)} ${esc(o.currency)} × ${c.rate == null ? '؟' : c.rate})</span>` : ''}</span><span class="v">${money(c.productDzd)}</span>
     <span class="k">التوصيل</span><span class="v">${money(c.ship)}</span>
+    ${c.post ? `<span class="k">ضريبة البريد</span><span class="v">${money(c.post)}</span>` : ''}
     <span class="k">عمولتي</span><span class="v">${money(c.commission)}</span>
     ${c.discount ? `<span class="k">تخفيض</span><span class="v">− ${money(c.discount)}</span>` : ''}
     ${c.delivery ? `<span class="k">توصيل ${c.deliveryByMe ? '(على حسابي)' : ''}</span><span class="v">${money(c.delivery)}</span>` : ''}
@@ -1501,6 +1509,8 @@ function openOrderForm(id, preset) {
   const ex = id ? byId('orders', id) : null, st = settings();
   const F = ex ? clean(ex) : Object.assign({ id: uid('o'), date: TB.today(), custId: '', items: [{ name: '', price: '', qty: 1, link: '' }], currency: st.currency || 'USD', fxRate: '', shipCost: '', commission: st.commission ?? 500, status: 'new', notes: '', platform: 'Temu', siteCode: '', cart: [] }, preset || {});
   if (!ex) F.fxRate = rateFor(F.currency, st);
+  // postal fee: the default from settings for a single order, typed by hand for a group member
+  if (!ex && F.postFee === undefined) F.postFee = F.groupId ? '' : (st.postFee ?? 130);
   if (F.euroRate === undefined || F.euroRate === '') F.euroRate = st.euroRate;
   if (F.groupId) { const g = byId('groups', F.groupId); if (g) { F.currency = g.currency || F.currency; F.fxRate = g.fxRate; } }
   if (!F.items || !F.items.length) F.items = [{ name: '', price: '', qty: 1, link: '' }];
@@ -1582,6 +1592,7 @@ function orderForm(F, ex) {
       ${foreign ? `<div class="f"><label for="fFx">سعر البيع للزبون (دج لكل 1 ${esc(F.currency)})</label><input id="fFx" data-k="fxRate" inputmode="decimal" value="${esc(F.fxRate)}" ${g ? 'disabled' : ''}></div>` : '<div></div>'}
       <div class="f"><label for="fShip">التوصيل للولاية (دج)</label><input id="fShip" data-k="shipCost" inputmode="decimal" value="${esc(F.shipCost ?? '')}" placeholder="0"><span class="hint">${F.shipTo === 'direct' ? 'تُرسل مباشرة للزبون: بدون توصيل منكِ عادةً' : (cu ? cu.wilaya : F._nc && F._nc.wilaya) === 'باتنة' ? 'الزبون في باتنة: بدون توصيل عادةً' : 'للزبائن خارج ولاية باتنة'}</span></div>
       <div class="f"><label for="fComm">عمولتي (دج) *</label><input id="fComm" data-k="commission" inputmode="decimal" value="${esc(F.commission)}"></div>
+      <div class="f"><label for="fPost">ضريبة البريد (دج)</label><input id="fPost" data-k="postFee" inputmode="decimal" value="${esc(F.postFee ?? '')}" placeholder="0"><span class="hint">${g ? 'اكتبيها يدويًا لهذا الزبون' : 'يدفعها الزبون، ولا تدخل في الربح'}</span></div>
     </div>
     ${!g ? (() => { const usd = F.payCur === 'USD', old = F._old || usd || (F.manualProfit != null && F.manualProfit !== '');
       return `<div class="grid2"><div class="f"><label for="fEur">دفعت للموقع (${usd ? '$' : '€'})</label><input id="fEur" data-k="eurPaid" inputmode="decimal" value="${esc(F.eurPaid ?? '')}" placeholder="اتركه فارغًا إن لم تدفع بعد"></div><div class="f"><label for="fER">${usd ? 'سعر الدولار (دج)' : 'سعر الأورو (دج)'}</label><input id="fER" data-k="euroRate" inputmode="decimal" value="${esc(F.euroRate ?? '')}"></div></div>
@@ -1735,6 +1746,7 @@ function memberCard(o) {
     <div class="small muted">${[cu.phone ? `<span class="num">${esc(cu.phone)}</span>` : '', cu.social ? esc(cu.social) : '', place(cu) ? esc(place(cu)) : ''].filter(Boolean).join(' · ') || 'لا توجد بيانات اتصال'}</div>
     <div class="kv small"><span class="k">سعر منتجها</span><span class="v"><span class="num">${fmtN(c.productFx)} ${esc(o.currency || '')}</span> · ${money(c.productDzd)}</span>
       <span class="k">التوصيل</span><span class="v">${money(c.ship)}</span>
+      ${c.post ? `<span class="k">ضريبة البريد</span><span class="v">${money(c.post)}</span>` : ''}
       <span class="k">المطلوب / المدفوع</span><span class="v">${money(c.due)} / ${money(c.paid)}</span>
       <span class="k"><b>الباقي</b></span><span class="v">${restTxt2}</span></div>
     <div class="row wrap"><button class="btn sm" data-act="editOrder" data-id="${o.id}">${ico('edit')}تعديل</button><button class="btn sm" data-act="pay" data-id="${o.id}">${ico('cash')}دفعة</button>${cu.id ? `<button class="btn sm" data-cust="${cu.id}">الملف</button>` : ''}<button class="btn sm" data-order="${o.id}">الطلبية</button></div>
@@ -1775,6 +1787,7 @@ function openSettings() {
       <div class="grid2"><div class="f"><label for="sS">سعر البيع: 1$ = ? دج</label><input id="sS" inputmode="decimal" value="${esc(st.sellRate)}"></div>
       <div class="f"><label for="sE">سعر الأورو: 1€ = ? دج</label><input id="sE" inputmode="decimal" value="${esc(st.euroRate)}"></div>
       <div class="f"><label for="sK">العمولة (دج)</label><input id="sK" inputmode="decimal" value="${esc(st.commission)}"></div>
+      <div class="f"><label for="sP">ضريبة البريد (دج)</label><input id="sP" inputmode="decimal" value="${esc(st.postFee ?? 130)}"><span class="hint">تُضاف للطلبيات الفردية الجديدة ويدفعها الزبون</span></div>
       <div class="f"><label for="sC">عملة الموقع</label><select id="sC">${['USD', 'EUR', 'DZD'].map(x => `<option ${st.currency === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div></div>
       <p class="xs muted" style="margin:0">تغييرها لا يغيّر الطلبيات المسجلة؛ كل طلبية تحتفظ بأسعارها.</p>
       <button class="btn primary" data-savesettings>حفظ</button></div>
@@ -1782,13 +1795,12 @@ function openSettings() {
       <p class="xs muted" style="margin:0" data-noi18n>${I18N.lang() === 'fr' ? 'Les factures, le message de remerciement et les rapports PDF restent en arabe.' : 'الفواتير وعبارة الشكر وتقارير PDF تبقى بالعربية.'}</p></div>
     <div class="box"><span class="box-t">نسخة احتياطية</span><p class="small muted" style="margin:0">ملف فيه كل الطلبيات والزبائن والدفعات، تحتفظ به على هاتفك.</p>
       <div class="row wrap"><button class="btn" data-backup>حفظ نسخة</button><label class="btn" for="restore">استرجاع نسخة</label><input id="restore" type="file" accept=".json,application/json" hidden></div></div>
-    <div class="box"><span class="box-t">الحساب</span><p class="small" style="margin:0">مسجّل الدخول بـ <b dir="ltr">${esc(me && me.email || '')}</b>${isOwner() ? ' (صاحب التطبيق)' : ''}</p>
+    <div class="box"><span class="box-t">الحساب</span><p class="small" style="margin:0">مسجّل الدخول بـ <b dir="ltr">${esc(me && me.email || '')}</b>${isOwner() ? ' (صاحبة التطبيق)' : ''}</p>
       <button class="btn" data-gate="logout">تسجيل الخروج</button></div>
     <div class="box" id="adminsBox">${adminsBox()}</div>
-    <div class="box"><span class="box-t">البيانات</span><p class="small muted" style="margin:0">محفوظة في قاعدة بياناتك على Firebase، ويراها فقط صاحب التطبيق والمشرفون.</p>
-      ${hasDemo() ? '<button class="btn danger" data-act="clearDemo">حذف البيانات التجريبية</button>' : '<button class="btn" data-act="loadDemo">تحميل بيانات تجريبية</button>'}</div>`,
+    ${hasDemo() ? '<div class="box"><span class="box-t">البيانات التجريبية</span><button class="btn danger" data-act="clearDemo">حذف البيانات التجريبية</button></div>' : ''}`,
     onOpen: el => {
-      $('[data-savesettings]', el).onclick = async () => { await putSettings({ sellRate: N($('#sS', el).value) ?? 260, euroRate: N($('#sE', el).value) ?? 280, commission: N($('#sK', el).value) ?? 500, currency: $('#sC', el).value }); toast('تم الحفظ'); };
+      $('[data-savesettings]', el).onclick = async () => { await putSettings({ sellRate: N($('#sS', el).value) ?? 260, euroRate: N($('#sE', el).value) ?? 280, commission: N($('#sK', el).value) ?? 500, postFee: N($('#sP', el).value) ?? 0, currency: $('#sC', el).value }); toast('تم الحفظ'); };
       $('#sL', el).onchange = e => I18N.set(e.target.value);
       $('[data-backup]', el).onclick = backup;
       el.addEventListener('click', ev => { const b = ev.target.closest('[data-rmadmin]'); if (b) setAdmins(admins.filter(x => x !== b.dataset.rmadmin)).then(() => { $('#adminsBox', el).innerHTML = adminsBox(); }); if (ev.target.closest('[data-addadmin]')) { const v = $('#newAdmin', el).value.trim().toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { toast('اكتب بريدًا صحيحًا'); return; } if (admins.includes(v) || v === OWNER) { toast('هذا البريد مضاف مسبقًا'); return; } setAdmins(admins.concat([v])).then(() => { $('#adminsBox', el).innerHTML = adminsBox(); toast('أُضيف المشرف'); }); } });
@@ -1825,6 +1837,8 @@ async function restore(file) {
   if (d.data.settings) await putSettings(d.data.settings);
   toast('تم الاسترجاع');
 }
+// demo data is no longer offered in the interface; kept callable for testing only
+window.__loadDemo = () => loadDemo();
 async function loadDemo() {
   const d = TB.demoData(TB.today()); toast('جارٍ التحميل…');
   for (const c of ['customers', 'groups', 'orders', 'txns']) for (const x of d[c]) await put(c, x);
@@ -1909,12 +1923,13 @@ async function renderInvoice(o, merge) {
   try { await Promise.all(['500 30px "IBM Plex Sans Arabic"', '700 30px "IBM Plex Sans Arabic"', '700 40px "El Messiri"'].map(f => document.fonts.load(f))); } catch (e) {}
   const info = [['التاريخ', (o.date || '').split('-').reverse().join('/')], ['الموقع', o.platform || '—']];
   if (o.siteCode) info.push(['كود الطلبية', o.siteCode]);
-  info.push(['الزبون', cu.name || '—']); if (cu.phone) info.push(['الهاتف', cu.phone]); if (cu.wilaya) info.push(['الولاية', cu.wilaya]); if (cu.commune) info.push(['البلدية', cu.commune]);
+  info.push(['الزبون', cu.name || '—']); if (cu.social) info.push(['اسم الحساب', cu.social]); if (cu.phone) info.push(['الهاتف', cu.phone]); if (cu.wilaya) info.push(['الولاية', cu.wilaya]); if (cu.commune) info.push(['البلدية', cu.commune]);
   const fee = c.commission || 0, prod = c.productDzd;
   const lines = merge ? [['ثمن الطلبية', prod === null ? null : R2(prod + fee - (c.discount || 0))]] : [['ثمن الطلبية', prod], ['رسوم الخدمة', fee]];
   if (!merge && c.discount) lines.push(['تخفيض', -c.discount]);
   if (c.ship) lines.push(['التوصيل', c.ship]);
   if (c.delivery && !c.deliveryByMe) lines.push(['التوصيل', c.delivery]);
+  if (c.post) lines.push(['ضريبة البريد', c.post]);
   const W = 1080, P = 70, rowH = 62;
   const bn = $('#banner'), BH = Math.round(W * (bn.naturalHeight || 409) / (bn.naturalWidth || 1000));
   const H = BH + 360 + info.length * rowH + 60 + lines.length * rowH + 3 * 74 + 420;
@@ -2239,6 +2254,21 @@ $('.top-bg').style.backgroundImage = `url(${$('#banner').src})`;
       <radialGradient id="bfg3" cx="0.5" cy="0.5" r="0.75"><stop offset="0" style="stop-color:var(--bf3a)"/><stop offset=".55" style="stop-color:var(--bf3b)"/><stop offset="1" style="stop-color:var(--bf3c)"/></radialGradient>
     </defs></svg><span class="glow g1"></span><span class="glow g2"></span><span class="glow g3"></span>` +
     spots.map(([x, y, w, r, o, p, f, d], i) => one(p, f).replace('<svg ', `<svg style="left:${x}%;top:${y}%;width:${w}px;--r:${r}deg;--o:${o};--d:${d}s;--fd:${(1.8 + (i % 3) * .5).toFixed(1)}s;--dx:${i % 2 ? -18 : 16}px;--dy:${i % 3 ? -22 : 14}px" `)).join('');
+})();
+/* ========== phone back button: closes the open window first, then goes back to the home tab, and on the home tab asks for a second press before leaving ========== */
+(function backButton() {
+  if (!history.pushState) return;
+  let armed = false, timer = null;
+  const guard = () => { try { history.pushState({ tb: 'guard' }, ''); } catch (e) {} };
+  try { history.replaceState({ tb: 'root' }, ''); } catch (e) {}
+  guard();
+  addEventListener('popstate', () => {
+    if (sheets.length) { closeSheet(); guard(); return; }
+    if (ui.view !== 'home') { ui.view = 'home'; render(); scrollTo(0, 0); guard(); return; }
+    if (armed) return; // second press: let the browser leave the app
+    armed = true; toast('اضغطي مرة أخرى للخروج', 2000);
+    clearTimeout(timer); timer = setTimeout(() => { armed = false; guard(); }, 2000);
+  });
 })();
 I18N.start(); render(); initStore(); window.syncMiniTheme && syncMiniTheme(); setInterval(() => { if (ui.view === 'home') paintGreeting(); }, 60000);
 
