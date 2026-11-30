@@ -266,6 +266,10 @@ td.n,th.n{text-align:end;font-variant-numeric:tabular-nums}
 .top.tall .sign{display:block}
 [dir=ltr] .sign{left:auto;right:18px}
 @media (prefers-reduced-motion: reduce){.top-bg,.top-slogan .g1 .bfly{animation:none}.minibar{transition:none}}
+
+.item .t.tn{display:flex;align-items:baseline;gap:6px;min-width:0;flex:1;margin-inline-end:8px}
+.item .t.tn .nm{flex:none;max-width:70%;overflow:hidden;text-overflow:ellipsis}
+.item .t .acct{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;font-weight:500;color:var(--muted);font-family:var(--f-body,inherit)}
 </style>
 <style>
 body{margin:0}
@@ -1243,7 +1247,7 @@ function orderCard(o) {
   else right = `<span class="amt ok">${money(c.due)}</span> <span class="tag ok">خالص</span>`;
   const bits = [o.platform, o.siteCode ? '#' + o.siteCode : '', itemsLabel(o), o.groupId ? 'جماعية' : '', o.shipTo === 'direct' ? 'مباشرة للزبون' : '', (o.cart || []).length ? '🖼' : ''].filter(Boolean).map(x => `<bdi>${esc(x)}</bdi>`).join(' · ');
   return `<div class="orow"><span class="ono num" aria-label="رقم الطلبية">${esc(o.no || '')}</span><button class="item" data-order="${o.id}">
-    <div class="row between"><span class="t">${esc(custName(o))}</span>${pill(c.status)}</div>
+    <div class="row between"><span class="t tn"><span class="nm">${esc(custName(o))}</span>${(cs => cs ? `<small class="acct" data-noi18n dir="auto">(${esc(cs)})</small>` : '')((custOf(o) || {}).social)}</span>${pill(c.status)}</div>
     <div class="s">${bits}</div>
     <div class="row between"><span class="xs muted">${fmtD(o.date)}</span><span class="small">${right}</span></div></button></div>`;
 }
