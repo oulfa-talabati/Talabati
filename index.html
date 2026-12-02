@@ -736,6 +736,14 @@ const I18N = (function () {
     'تم تحديث حالة الطلبية الجماعية كلها': 'Statut de toute la commande groupée mis à jour',
     'ليست لديك صلاحية لهذا': 'Vous n’avez pas la permission',
     'اضغطي على مرحلة لتحديث حالة كل زبائن الطلبية الجماعية': 'Touchez une étape pour mettre à jour le statut de tous les clients de la commande groupée',
+    'التغييرات التي قام بها المشرفون، الأحدث أولًا. تغييراتكِ أنتِ لا تُسجَّل': 'Modifications faites par les administrateurs, les plus récentes d’abord. Les vôtres ne sont pas enregistrées',
+    'كل ما أضافه المشرفون أو عدّلوه، مع التاريخ والوقت': 'Tout ce que les administrateurs ont ajouté ou modifié, avec date et heure',
+    'لا توجد تغييرات من المشرفين بعد': 'Aucune modification des administrateurs pour l’instant',
+    'مسح كل السجل؟ لا يمكن التراجع': 'Effacer tout l’historique ? Action irréversible',
+    'تعذّر تحميل السجل. تحقق من الاتصال': 'Impossible de charger l’historique. Vérifiez la connexion',
+    'سجل المشرفين': 'Historique des administrateurs', 'عرض السجل': 'Voir l’historique', 'مسح السجل': 'Effacer l’historique', 'مُسح السجل': 'Historique effacé',
+    'غيّر حالة': 'a changé le statut de', 'الطلبية الجماعية': 'la commande groupée', 'سجّل دفعة': 'a enregistré un paiement de', 'للطلبية': 'pour la commande',
+    'أضاف': 'a ajouté', 'عدّل': 'a modifié', 'إلى': 'en',
     'صباح الخير': 'Bonjour', 'مساء الخير': 'Bonsoir',
     'الأحد': 'Dimanche', 'الإثنين': 'Lundi', 'الثلاثاء': 'Mardi', 'الأربعاء': 'Mercredi', 'الخميس': 'Jeudi', 'الجمعة': 'Vendredi', 'السبت': 'Samedi',
     'تُرسل مباشرة للزبون: بدون توصيل منكِ عادةً': 'Envoyée directement au client : généralement sans livraison de votre part',
@@ -1095,10 +1103,52 @@ function writeErr(e) {
 }
 const by = () => (me && me.email) || '';
 async function put(col, rec) {
-  rec = clean(rec); const a = S[col], i = a.findIndex(x => x.id === rec.id);
+  rec = clean(rec); const a = S[col], i = a.findIndex(x => x.id === rec.id), prev = i >= 0 ? a[i] : null;
   if (i < 0 && !rec.by && creator()) rec.by = creator(); // remember who created it
   if (i >= 0) a[i] = rec; else a.push(rec); changed();
   store.db.collection(col).doc(rec.id).set(rec).catch(writeErr);
+  if (!isOwner()) logChange(col, prev, rec);
+}
+/* ========== admins' activity log: every change an admin makes is noted for the owner (her own changes are not) ========== */
+function logText(col, prev, rec) {
+  const nm = r => esc(custName(r)) || '—';
+  if (col === 'orders') {
+    const tag = `طلبية <b class="num">${esc(rec.no || '')}</b> · ${nm(rec)}`;
+    if (!prev) return `أضاف ${tag}`;
+    if (TB.st(prev) !== TB.st(rec)) return `غيّر حالة ${tag} إلى «${TB.STATUS[TB.st(rec)].l}»`;
+    return `عدّل ${tag}`;
+  }
+  if (col === 'customers') return `${prev ? 'عدّل' : 'أضاف'} الزبون ${esc(rec.name || '—')}`;
+  if (col === 'groups') {
+    const tag = `الطلبية الجماعية <b class="num">${esc(rec.no || '')}</b>${rec.name ? ' · ' + esc(rec.name) : ''}`;
+    if (prev && prev.status !== rec.status && rec.status) return `غيّر حالة ${tag} إلى «${TB.STATUS[rec.status].l}»`;
+    return `${prev ? 'عدّل' : 'أضاف'} ${tag}`;
+  }
+  if (col === 'txns') { const o = byId('orders', rec.orderId); return `سجّل دفعة <b class="num">${fmtN(N(rec.amount))}</b> دج${o ? ` للطلبية <b class="num">${esc(o.no || '')}</b> · ${nm(o)}` : ''}`; }
+  return '';
+}
+function logChange(col, prev, rec) {
+  const text = logText(col, prev, rec); if (!text || !store.db || !me) return;
+  const id = 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  store.db.collection('logs').doc(id).set({ id, at: new Date().toISOString(), by: (me.email || '').toLowerCase(), col, docId: rec.id, text }).catch(() => {});
+}
+async function openLog() {
+  let rows = [];
+  const sh = { title: 'سجل المشرفين', body: () => '<div class="empty"><p>جارٍ التحميل…</p></div>',
+    onOpen: el => el.addEventListener('click', async ev => {
+      if (!ev.target.closest('[data-clearlog]')) return;
+      if (!await confirmDlg('مسح كل السجل؟ لا يمكن التراجع.', 'مسح')) return;
+      for (const x of rows) await store.db.collection('logs').doc(x.id).delete().catch(() => {});
+      rows = []; refreshSheets(); toast('مُسح السجل');
+    }) };
+  openSheet(sh);
+  try { const q = await store.db.collection('logs').get(); rows = q.docs.map(d => d.data()).sort((a, b) => (b.at || '').localeCompare(a.at || '')).slice(0, 300); }
+  catch (e) { sh.body = () => '<p class="small muted">تعذّر تحميل السجل. تحقق من الاتصال.</p>'; refreshSheets(); return; }
+  const day = iso => fmtD(iso.slice(0, 10)), time = iso => { const d = new Date(iso); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  sh.body = () => rows.length ? `<p class="xs muted" style="margin:0">التغييرات التي قام بها المشرفون، الأحدث أولًا. تغييراتكِ أنتِ لا تُسجَّل.</p>
+    <div class="list">${rows.map((x, i) => `${i === 0 || day(x.at) !== day(rows[i - 1].at) ? `<b class="small" style="margin-top:6px">${day(x.at)}</b>` : ''}<div class="card" style="padding:10px 12px"><div class="row between small"><b><bdi>${esc(whoName(x.by))}</bdi></b><span class="xs muted num">${time(x.at)}</span></div><div class="small">${x.text}</div></div>`).join('')}</div>
+    <button class="btn danger" data-clearlog>مسح السجل</button>` : empty('لا توجد تغييرات من المشرفين بعد.');
+  refreshSheets();
 }
 async function del(col, id) {
   S[col] = S[col].filter(x => x.id !== id); changed();
@@ -1857,20 +1907,21 @@ function openSettings() {
     <div class="box"><span class="box-t">الحساب</span><p class="small" style="margin:0">مسجّل الدخول بـ <b dir="ltr">${esc(me && me.email || '')}</b>${isOwner() ? ' (صاحبة التطبيق)' : ''}</p>
       <button class="btn" data-gate="logout">تسجيل الخروج</button></div>
     <div class="box" id="adminsBox">${adminsBox()}</div>
+    ${isOwner() ? '<div class="box"><span class="box-t">سجل المشرفين</span><p class="small muted" style="margin:0">كل ما أضافه المشرفون أو عدّلوه، مع التاريخ والوقت.</p><button class="btn" data-openlog>عرض السجل</button></div>' : ''}
     ${hasDemo() ? '<div class="box"><span class="box-t">البيانات التجريبية</span><button class="btn danger" data-act="clearDemo">حذف البيانات التجريبية</button></div>' : ''}`,
     onOpen: el => {
       $('[data-savesettings]', el).onclick = async () => { await putSettings({ sellRate: N($('#sS', el).value) ?? 260, euroRate: N($('#sE', el).value) ?? 280, commission: N($('#sK', el).value) ?? 500, postFee: N($('#sP', el).value) ?? 0, currency: $('#sC', el).value }); toast('تم الحفظ'); };
       $('#sL', el).onchange = e => I18N.set(e.target.value);
       $('[data-backup]', el).onclick = backup;
       el.addEventListener('change', ev => { if (ev.target.id === 'showBy') { const on = ev.target.checked; setAdmins(admins, adminNames, on).then(() => toast(on ? 'المشرفون يرون الأسماء' : 'أُخفيت الأسماء عن المشرفين')); } });
-      el.addEventListener('click', ev => { const b = ev.target.closest('[data-rmadmin]'); if (b) setAdmins(admins.filter(x => x !== b.dataset.rmadmin)).then(() => { $('#adminsBox', el).innerHTML = adminsBox(); }); if (ev.target.closest('[data-savenames]')) { const names = {}; el.querySelectorAll('[data-aname]').forEach(i => { const v = i.value.trim(); if (v) names[i.dataset.aname] = v.slice(0, 30); }); setAdmins(admins, names).then(() => { $('#adminsBox', el).innerHTML = adminsBox(); toast('حُفظت الأسماء'); }); return; } if (ev.target.closest('[data-addadmin]')) { const v = $('#newAdmin', el).value.trim().toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { toast('اكتب بريدًا صحيحًا'); return; } if (admins.includes(v) || v === OWNER) { toast('هذا البريد مضاف مسبقًا'); return; } setAdmins(admins.concat([v])).then(() => { $('#adminsBox', el).innerHTML = adminsBox(); toast('أُضيف المشرف'); }); } });
+      el.addEventListener('click', ev => { const b = ev.target.closest('[data-rmadmin]'); if (b) setAdmins(admins.filter(x => x !== b.dataset.rmadmin)).then(() => { $('#adminsBox', el).innerHTML = adminsBox(); }); if (ev.target.closest('[data-openlog]')) { openLog(); return; } if (ev.target.closest('[data-savenames]')) { const names = {}; el.querySelectorAll('[data-aname]').forEach(i => { const v = i.value.trim(); if (v) names[i.dataset.aname] = v.slice(0, 30); }); setAdmins(admins, names).then(() => { $('#adminsBox', el).innerHTML = adminsBox(); toast('حُفظت الأسماء'); }); return; } if (ev.target.closest('[data-addadmin]')) { const v = $('#newAdmin', el).value.trim().toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { toast('اكتب بريدًا صحيحًا'); return; } if (admins.includes(v) || v === OWNER) { toast('هذا البريد مضاف مسبقًا'); return; } setAdmins(admins.concat([v])).then(() => { $('#adminsBox', el).innerHTML = adminsBox(); toast('أُضيف المشرف'); }); } });
       $('#restore', el).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) restore(f); };
     } };
   openSheet(sh);
 }
 function adminsBox() {
   const list = [OWNER].concat(admins.filter(x => x !== OWNER));
-  return `<span class="box-t">المشرفون</span><p class="xs muted" style="margin:0">كل مشرف يدخل بحساب Google الخاص به ويرى كل الطلبيات ويعدّلها.</p>
+  return `<span class="box-t">المشرفون</span><p class="xs muted" style="margin:0">كل مشرف يدخل بحساب Google الخاص به، يرى الطلبيات ويضيف طلبيات جديدة، ويعدّل فقط ما أضافه هو. لا يرى الأرباح ولا يحذف شيئًا.</p>
     <div class="list">${list.map(e => `<div class="card" style="padding:10px 12px;display:flex;flex-direction:column;gap:6px"><div class="row between small"><span dir="ltr" class="grow" style="text-align:right;overflow-wrap:anywhere">${esc(e)}</span>${e === OWNER ? '<span class="tag ok">صاحبة التطبيق</span>' : isOwner() ? `<button class="btn sm danger" data-rmadmin="${esc(e)}">إزالة</button>` : ''}</div>
       ${isOwner() ? `<div class="f"><label>الاسم الذي يظهر في الطلبيات</label><input data-aname="${esc(e)}" value="${esc(adminNames[e] || '')}" placeholder="${esc(e.split('@')[0])}"></div>` : `<span class="small">الاسم: <b>${esc(whoName(e))}</b></span>`}</div>`).join('')}</div>
     ${isOwner() ? `<button class="btn" data-savenames>حفظ الأسماء</button>
