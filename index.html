@@ -744,6 +744,7 @@ const I18N = (function () {
     'سجل المشرفين': 'Historique des administrateurs', 'عرض السجل': 'Voir l’historique', 'مسح السجل': 'Effacer l’historique', 'مُسح السجل': 'Historique effacé',
     'غيّر حالة': 'a changé le statut de', 'الطلبية الجماعية': 'la commande groupée', 'سجّل دفعة': 'a enregistré un paiement de', 'للطلبية': 'pour la commande',
     'أضاف': 'a ajouté', 'عدّل': 'a modifié', 'إلى': 'en',
+    'التاريخ والحالة وكود الطلبية مشتركة بين كل زبائن الطلبية الجماعية، وتُغيَّر من الطلبية الجماعية نفسها': 'La date, le statut et le code de commande sont communs à tous les clients de la commande groupée et se modifient depuis la commande groupée',
     'صباح الخير': 'Bonjour', 'مساء الخير': 'Bonsoir',
     'الأحد': 'Dimanche', 'الإثنين': 'Lundi', 'الثلاثاء': 'Mardi', 'الأربعاء': 'Mercredi', 'الخميس': 'Jeudi', 'الجمعة': 'Vendredi', 'السبت': 'Samedi',
     'تُرسل مباشرة للزبون: بدون توصيل منكِ عادةً': 'Envoyée directement au client : généralement sans livraison de votre part',
@@ -1613,7 +1614,7 @@ function openOrderForm(id, preset) {
   // postal fee: the default from settings for a single order, typed by hand for a group member
   if (!ex && F.postFee === undefined) F.postFee = F.groupId ? '' : (st.postFee ?? 130);
   if (F.euroRate === undefined || F.euroRate === '') F.euroRate = st.euroRate;
-  if (F.groupId) { const g = byId('groups', F.groupId); if (g) { F.currency = g.currency || F.currency; F.fxRate = g.fxRate; F.date = g.date || F.date; if (!ex || TB.st(ex) !== 'cancelled') F.status = groupStatus(F.groupId); } }
+  if (F.groupId) { const g = byId('groups', F.groupId); if (g) { F.currency = g.currency || F.currency; F.fxRate = g.fxRate; F.date = g.date || F.date; F.siteCode = g.siteCode || ''; if (!ex || TB.st(ex) !== 'cancelled') F.status = groupStatus(F.groupId); } }
   if (!F.items || !F.items.length) F.items = [{ name: '', price: '', qty: 1, link: '' }];
   { const pc = TB.productCost(F); F._total = F.items.some(i => i.price !== '' && i.price != null) ? String(pc.fx) : ''; F._link = (F.items.find(i => i.link) || {}).link || ''; F._names = F.items.map(i => i.name).filter(Boolean).join('، '); }
   if (!PLATFORMS.includes(F.platform)) F.platform = F.platform || 'Temu';
@@ -1683,7 +1684,7 @@ function orderForm(F, ex) {
   </div>
   <div class="box"><span class="box-t">الطلبية</span>
     <div class="grid2"><div class="f"><label for="fPl">الموقع</label><select id="fPl" data-k="platform">${(PLATFORMS.includes(F.platform) ? PLATFORMS : PLATFORMS.concat([F.platform])).map(x => `<option ${F.platform === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
-    <div class="f"><label for="fCode">كود الطلبية في الموقع</label><input id="fCode" data-k="siteCode" dir="ltr" value="${esc(F.siteCode || '')}" placeholder="اختياري"></div></div>
+    ${g ? '' : `<div class="f"><label for="fCode">كود الطلبية في الموقع</label><input id="fCode" data-k="siteCode" dir="ltr" value="${esc(F.siteCode || '')}" placeholder="اختياري"></div>`}</div>
     <div class="f"><span class="lbl" style="font-size:13.5px;color:var(--muted)">أين تصل الطلبية؟</span><div class="seg2" role="radiogroup">${SHIP_TO.map(([k, l]) => `<button type="button" role="radio" data-shipto="${k}" aria-checked="${(F.shipTo || 'me') === k}">${ico(k === 'me' ? 'home' : 'truck')}${l}</button>`).join('')}</div></div>
     <div class="f"><label for="fTot">سعر الطلبية الإجمالي على الموقع (${esc(F.currency)}) *</label><input id="fTot" data-k="_total" inputmode="decimal" value="${esc(F._total)}"></div>
     ${imagesAllowed() ? `<div class="f"><span class="lbl" style="font-size:13.5px;color:var(--muted)">صور السلة</span>
@@ -1708,9 +1709,7 @@ function orderForm(F, ex) {
     ${!ex ? `<div class="grid2"><div class="f"><label for="fPay">الزبون دفع الآن (دج)</label><input id="fPay" data-k="_pay" inputmode="decimal" value="${esc(F._pay)}"></div><div class="f"><label for="fM">طريقة الدفع</label><select id="fM" data-k="_method">${PAY_METHODS.map(m => `<option value="${m}" ${F._method === m ? 'selected' : ''}>${m}</option>`).join('')}</select></div></div>` : ''}
   </div>
   <div class="box"><div class="grid2">
-    ${g ? `<div class="f"><label for="fSt">الحالة</label><select id="fSt" data-k="status">${[groupStatus(g.id), 'cancelled'].filter((v, i, x) => x.indexOf(v) === i).map(k => `<option value="${k}" ${F.status === k ? 'selected' : ''}>${TB.STATUS[k].l}</option>`).join('')}</select></div>
-    <div class="f"><label>التاريخ</label><div class="small" style="padding:10px 2px">${fmtD(g.date)}</div></div></div>
-    <p class="xs muted" style="margin:0">التاريخ والحالة مشتركان بين كل زبائن الطلبية الجماعية؛ غيّريهما من الطلبية الجماعية. يمكن فقط إلغاء طلبية هذا الزبون وحده.</p>` : `<div class="f"><label for="fSt">الحالة</label><select id="fSt" data-k="status">${TB.STATUSES.map(s => `<option value="${s.k}" ${F.status === s.k ? 'selected' : ''}>${s.l}</option>`).join('')}</select></div>
+    ${g ? `</div><p class="xs muted" style="margin:0">التاريخ والحالة وكود الطلبية مشتركة بين كل زبائن الطلبية الجماعية، وتُغيَّر من الطلبية الجماعية نفسها.</p>` : `<div class="f"><label for="fSt">الحالة</label><select id="fSt" data-k="status">${TB.STATUSES.map(s => `<option value="${s.k}" ${F.status === s.k ? 'selected' : ''}>${s.l}</option>`).join('')}</select></div>
     <div class="f"><label for="fD">التاريخ</label><input id="fD" type="date" data-k="date" value="${esc(F.date)}"></div></div>`}
     <div class="f"><label for="fN">ملاحظات</label><textarea id="fN" data-k="notes">${esc(F.notes || '')}</textarea></div>
   </div>
@@ -1735,7 +1734,7 @@ async function saveOrder(F, ex) {
   o.siteCode = (o.siteCode || '').trim(); if (o.shipTo !== 'direct') o.shipTo = 'me'; else { delete o.shipCost; delete o.postFee; }
   if (o.payCur !== 'USD' || o.groupId) delete o.payCur;
   if (N(o.manualProfit) === null || o.groupId) delete o.manualProfit; else o.manualProfit = N(o.manualProfit);
-  if (o.groupId) { const gg = byId('groups', o.groupId); if (gg) { o.date = gg.date || o.date; if (o.status !== 'cancelled') o.status = groupStatus(o.groupId); } }
+  if (o.groupId) { const gg = byId('groups', o.groupId); if (gg) { o.date = gg.date || o.date; o.siteCode = gg.siteCode || ''; if (o.status !== 'cancelled') o.status = groupStatus(o.groupId); } }
   if (o.groupId) { delete o.eurPaid; delete o.euroRate; delete o.eurDate; }
   else if (N(o.eurPaid) !== null) { o.eurPaid = N(o.eurPaid); o.euroRate = N(o.euroRate); if (!o.eurDate) o.eurDate = o.date || TB.today(); }
   else { delete o.eurPaid; delete o.eurDate; }
@@ -1834,15 +1833,20 @@ function openGroupForm(id) {
   const F = ex ? clean(ex) : { id: uid('g'), name: '', date: TB.today(), currency: st.currency || 'USD', fxRate: rateFor(st.currency || 'USD', st), sharedCost: '', alloc: 'value' };
   const sh = { title: ex ? 'تعديل الطلبية الجماعية' : 'طلبية جماعية جديدة', form: true,
     body: `<div class="f"><label for="gN">اسم (اختياري)</label><input id="gN" value="${esc(F.name || '')}" placeholder="مثال: شحنة Temu نوفمبر"></div>
-      <div class="grid2"><div class="f"><label for="gD">التاريخ</label><input id="gD" type="date" value="${esc(F.date)}"></div>
+      <div class="grid2"><div class="f"><label for="gK">كود الطلبية في الموقع</label><input id="gK" dir="ltr" value="${esc(F.siteCode || '')}" placeholder="اختياري"></div>
+      <div class="f"><label for="gS">الحالة</label><select id="gS">${TB.STATUSES.filter(s => s.k !== 'cancelled').map(s => `<option value="${s.k}" ${(ex ? groupStatus(F.id) : 'new') === s.k ? 'selected' : ''}>${s.l}</option>`).join('')}</select></div>
+      <div class="f"><label for="gD">التاريخ</label><input id="gD" type="date" value="${esc(F.date)}"></div>
       <div class="f"><label for="gC">العملة</label><select id="gC">${['USD', 'EUR', 'DZD'].map(x => `<option ${F.currency === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
-      <div class="f"><label for="gR">سعر البيع للزبون</label><input id="gR" inputmode="decimal" value="${esc(F.fxRate)}"></div></div>`,
+      <div class="f"><label for="gR">${F.currency === 'EUR' ? 'سعر بيع الأورو' : 'سعر بيع الدولار'} (دج)</label><input id="gR" inputmode="decimal" value="${esc(F.fxRate)}"></div></div>`,
     foot: `<button class="btn" data-close>إلغاء</button><button class="btn primary" data-save>حفظ</button>`,
     onOpen: el => { $('[data-save]', el).onclick = async () => {
-      Object.assign(F, { name: $('#gN', el).value.trim(), date: $('#gD', el).value, currency: $('#gC', el).value, fxRate: $('#gR', el).value });
-      if (!ex) { F.createdAt = new Date().toISOString(); F.cart = []; F.status = 'new'; if (creator()) F.by = creator(); }
+      const newSt = $('#gS', el).value, oldSt = ex ? groupStatus(F.id) : 'new';
+      Object.assign(F, { name: $('#gN', el).value.trim(), siteCode: $('#gK', el).value.trim(), date: $('#gD', el).value || TB.today(), currency: $('#gC', el).value, fxRate: $('#gR', el).value });
+      if (!ex) { F.createdAt = new Date().toISOString(); F.cart = []; F.status = newSt; if (creator()) F.by = creator(); }
       await put('groups', F);
-      if (ex) for (const o of S.orders.filter(x => x.groupId === F.id)) if (o.currency !== F.currency || o.fxRate !== F.fxRate || o.date !== F.date) { const n = clean(o); n.currency = F.currency; n.fxRate = F.fxRate; n.date = F.date; await put('orders', n); }
+      // date, code and rates are shared by every customer of the group
+      if (ex) for (const o of S.orders.filter(x => x.groupId === F.id)) if (o.currency !== F.currency || o.fxRate !== F.fxRate || o.date !== F.date || (o.siteCode || '') !== F.siteCode) { const n = clean(o); n.currency = F.currency; n.fxRate = F.fxRate; n.date = F.date; n.siteCode = F.siteCode; await put('orders', n); }
+      if (ex && newSt !== oldSt) await setGroupStatus(F.id, newSt);
       closeSheet(sh); toast('تم الحفظ'); if (!ex) openGroup(F.id); }; } };
   openSheet(sh);
 }
@@ -1865,6 +1869,7 @@ function groupDetail(id) {
   const g = byId('groups', id); if (!g) return '';
   const t = TB.groupSummary(S, IDX, g), mem = S.orders.filter(o => o.groupId === id).sort(sortOrders).reverse();
   return `<div class="row between"><h3>${esc(g.name || 'طلبية جماعية')}</h3><span class="xs muted"><b class="num">${esc(g.no)}</b> · ${fmtD(g.date)}</span></div>
+  ${g.siteCode ? `<div class="small">كود الطلبية في الموقع: <b dir="ltr" class="num">#${esc(g.siteCode)}</b></div>` : ''}
   ${groupTrack(g)}
   <div class="card list"><b>صور السلة المشتركة</b>
     <div class="thumbs">${(g.cart || []).map((im, i) => `<div class="thumb"><img src="${esc(imgSrc(im))}" data-fid="${esc(im.fid || '')}" alt="" data-viewgimg="${g.id}" data-i="${i}"><button type="button" class="rm" data-rmgcart="${g.id}:${i}" aria-label="حذف الصورة">${ico('close')}</button></div>`).join('')}
