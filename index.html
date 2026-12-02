@@ -85,7 +85,7 @@ h2{font-size:22px} h3{font-size:18px}
 .icon-btn svg{width:20px;height:20px}
 main{max-width:680px;margin:0 auto;padding-inline:16px;padding-block:16px 110px;display:flex;flex-direction:column;gap:18px}
 .tabs{position:fixed;bottom:0;inset-inline:0;z-index:30;background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
-.tabs-in{max-width:680px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr)}
+.tabs-in{max-width:680px;margin:0 auto;display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
 .tab{background:none;border:0;padding:9px 2px 10px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12.5px;color:var(--muted);cursor:pointer}
 .tab svg{width:23px;height:23px}
 .tab[aria-current="page"]{color:var(--accent);font-weight:600}
@@ -270,6 +270,8 @@ td.n,th.n{text-align:end;font-variant-numeric:tabular-nums}
 .item .t.tn{display:flex;align-items:baseline;gap:6px;min-width:0;flex:1;margin-inline-end:8px}
 .item .t.tn .nm{flex:none;max-width:70%;overflow:hidden;text-overflow:ellipsis}
 .item .t .acct{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;font-weight:500;color:var(--muted);font-family:var(--f-body,inherit)}
+
+.tstop:disabled{cursor:default;opacity:1}
 </style>
 <style>
 body{margin:0}
@@ -730,6 +732,10 @@ const I18N = (function () {
     'أنتِ ترين الأسماء دائمًا. إذا أزلتِ العلامة تختفي عن باقي المشرفين فقط': 'Vous voyez toujours les noms. Si vous décochez, ils sont masqués pour les autres administrateurs uniquement',
     'المشرفون يرون اسم من أضاف كل طلبية': 'Les administrateurs voient qui a ajouté chaque commande',
     'أُخفيت الأسماء عن المشرفين': 'Noms masqués pour les administrateurs', 'المشرفون يرون الأسماء': 'Les administrateurs voient les noms',
+    'التاريخ والحالة مشتركان بين كل زبائن الطلبية الجماعية؛ غيّريهما من الطلبية الجماعية. يمكن فقط إلغاء طلبية هذا الزبون وحده': 'La date et le statut sont communs à tous les clients de la commande groupée ; modifiez-les depuis la commande groupée. Seule l’annulation est possible pour ce client',
+    'تم تحديث حالة الطلبية الجماعية كلها': 'Statut de toute la commande groupée mis à jour',
+    'ليست لديك صلاحية لهذا': 'Vous n’avez pas la permission',
+    'اضغطي على مرحلة لتحديث حالة كل زبائن الطلبية الجماعية': 'Touchez une étape pour mettre à jour le statut de tous les clients de la commande groupée',
     'صباح الخير': 'Bonjour', 'مساء الخير': 'Bonsoir',
     'الأحد': 'Dimanche', 'الإثنين': 'Lundi', 'الثلاثاء': 'Mardi', 'الأربعاء': 'Mercredi', 'الخميس': 'Jeudi', 'الجمعة': 'Vendredi', 'السبت': 'Samedi',
     'تُرسل مباشرة للزبون: بدون توصيل منكِ عادةً': 'Envoyée directement au client : généralement sans livraison de votre part',
@@ -1090,6 +1096,7 @@ function writeErr(e) {
 const by = () => (me && me.email) || '';
 async function put(col, rec) {
   rec = clean(rec); const a = S[col], i = a.findIndex(x => x.id === rec.id);
+  if (i < 0 && !rec.by && creator()) rec.by = creator(); // remember who created it
   if (i >= 0) a[i] = rec; else a.push(rec); changed();
   store.db.collection(col).doc(rec.id).set(rec).catch(writeErr);
 }
@@ -1220,13 +1227,19 @@ function pmPeriod() {
   return { range: TB.monthRange(ui.pm), label: m, title: m, file: ui.pm.slice(0, 7) };
 }
 try { ui.oldFirst = localStorage.getItem('tb_old_first') === '1'; ui.gOldFirst = localStorage.getItem('tb_g_old_first') === '1'; ui.hideRecent = localStorage.getItem('tb_hide_recent') === '1'; ui.recentOld = localStorage.getItem('tb_recent_old') === '1'; } catch (e) {}
+/* ========== permissions: this version has one user who can do everything; the GitHub version replaces these four lines ========== */
+const canSeeProfit = () => isOwner();  // profits tab, profit figures, site payments and rates
+const canDelete = () => isOwner();     // any delete
+const canEdit = rec => isOwner() || !!(rec && rec.by && me && String(rec.by).toLowerCase() === String(me.email || '').toLowerCase()); // admins: only what they added
+const creator = () => (me && me.email) || '';
 const NAV = [['home', 'الرئيسية', 'home'], ['orders', 'الطلبيات', 'bag'], ['customers', 'الزبائن', 'users'], ['groups', 'الجماعية', 'group'], ['profits', 'الأرباح', 'chart']];
 let rq = 0, focusId = null;
 function scheduleRender() { if (!rq) rq = requestAnimationFrame(() => { rq = 0; render(); refreshSheets(); }); }
 function render() {
   $('.top').classList.toggle('tall', ui.view === 'home');
   if (ui.view === 'home') paintGreeting();
-  $('#tabs').innerHTML = NAV.map(([k, l, i]) => `<button class="tab" data-go="${k}" ${ui.view === k ? 'aria-current="page"' : ''}>${ico(i)}<span>${l}</span></button>`).join('');
+  $('#tabs').innerHTML = NAV.filter(([k]) => k !== 'profits' || canSeeProfit()).map(([k, l, i]) => `<button class="tab" data-go="${k}" ${ui.view === k ? 'aria-current="page"' : ''}>${ico(i)}<span>${l}</span></button>`).join('');
+  if (ui.view === 'profits' && !canSeeProfit()) ui.view = 'home';
   const v = $('#view');
   if (!store.ready) { v.innerHTML = `<div class="empty">${BFLY}<p>جارٍ تحميل بياناتك…</p></div>`; return; }
   v.innerHTML = banners() + ({ home: viewHome, orders: viewOrders, customers: viewCustomers, groups: viewGroups, profits: viewProfits }[ui.view])();
@@ -1284,10 +1297,10 @@ function viewHome() {
     ${['new', 'ordered', 'transit', 'arrived', 'delivered'].map(k => `<button class="count s-${k}" data-go="orders" data-status="${k}"><b>${all.counts[k]}</b><span>${TB.STATUS[k].l}</span></button>`).join('')}
   </div></section>
   <section class="list"><h3>${MONTHS[+t.slice(5, 7) - 1]} ${t.slice(0, 4)}</h3><div class="money">
-    <div class="m key"><div class="l">ربحي هذا الشهر</div><div class="v">${money(sm.profit)}</div><div class="h">فرق الصرف ${moneyT(sm.fxGain)} + العمولات ${moneyT(sm.commissions)}${sm.manualProfit ? ` + يدوي ${moneyT(sm.manualProfit)}` : ''} · من ${sm.profitN} طلبية</div></div>
+    ${canSeeProfit() ? '' : '<!--'}<div class="m key"><div class="l">ربحي هذا الشهر</div><div class="v">${money(sm.profit)}</div><div class="h">فرق الصرف ${moneyT(sm.fxGain)} + العمولات ${moneyT(sm.commissions)}${sm.manualProfit ? ` + يدوي ${moneyT(sm.manualProfit)}` : ''} · من ${sm.profitN} طلبية</div></div>${canSeeProfit() ? '' : '-->'}
     <div class="m"><div class="l">قبضت هذا الشهر</div><div class="v">${money(sm.collected)}</div></div>
     <div class="m"><div class="l">باقي على الزبائن</div><div class="v">${money(all.receivable, all.receivable ? 'bad' : '')}</div></div>
-  </div><p class="xs muted">الربح = (سعر الموقع $ × ${esc(settings().sellRate)}) − (المدفوع € × ${esc(settings().euroRate)}) + العمولة. يُحسب عند تسجيل الدفع للموقع بالأورو.${all.waitingSite ? ` <b>${all.waitingSite} طلبية لم يُسجَّل دفعها للموقع بعد.</b>` : ''}</p></section>
+  </div><p class="xs muted" ${canSeeProfit() ? '' : 'hidden'}>الربح = (سعر الموقع $ × ${esc(settings().sellRate)}) − (المدفوع € × ${esc(settings().euroRate)}) + العمولة. يُحسب عند تسجيل الدفع للموقع بالأورو.${all.waitingSite ? ` <b>${all.waitingSite} طلبية لم يُسجَّل دفعها للموقع بعد.</b>` : ''}</p></section>
   <section class="list"><h3>تحتاج متابعة ${att.length ? `<span class="muted small">(${att.length})</span>` : ''}</h3>
     ${att.length ? att.slice(0, 8).map(([o, txt]) => `<div class="orow"><span class="ono num" aria-label="رقم الطلبية">${esc(o.no || '')}</span><button class="item" data-order="${o.id}"><div class="row between"><span class="t">${esc(custName(o))}</span>${pill(IDX.calc[o.id].status)}</div><div class="small">${esc(txt)}</div></button></div>`).join('') : '<p class="small muted">لا شيء. كل الطلبيات تحت السيطرة.</p>'}
   </section>
@@ -1324,8 +1337,8 @@ function groupCard(g) {
   const names = mem.map(o => custName(o)).slice(0, 3).join('، ') + (mem.length > 3 ? ` +${mem.length - 3}` : '');
   const paidSite = N(g.eurPaid) !== null;
   return `<div class="orow"><span class="ono num" aria-label="رقم الطلبية الجماعية">${esc(g.no || '')}</span><button class="item" data-group="${g.id}">
-    <div class="row between"><span class="t">${esc(g.name || 'طلبية جماعية')}</span>${t.issue ? '<span class="tag warn">ناقص</span>' : paidSite ? '<span class="tag ok">دُفع للموقع</span>' : '<span class="tag warn">لم يُدفع للموقع</span>'}</div>
-    <div class="s">${mem.length ? esc(names) : 'بدون زبائن بعد'}${(g.cart || []).length ? ' · 🖼' : ''}</div>
+    <div class="row between"><span class="t">${esc(g.name || 'طلبية جماعية')}</span>${pill(groupStatus(g.id))}</div>
+    <div class="s">${mem.length ? esc(names) : 'بدون زبائن بعد'}${(g.cart || []).length ? ' · 🖼' : ''}${canSeeProfit() ? (t.issue ? ' · <span class="tag warn">ناقص</span>' : paidSite ? ' · <span class="tag ok">دُفع للموقع</span>' : ' · <span class="tag warn">لم يُدفع للموقع</span>') : ''}</div>
     <div class="row between"><span class="xs muted">${fmtD(g.date)} · ${t.n} زبون</span><span class="small">${t.rest > 0 ? `<span class="xs muted">باقي</span> <span class="amt bad">${money(t.rest)}</span>` : t.n ? `<span class="amt ok">${money(t.due)}</span> <span class="tag ok">خالص</span>` : ''}</span></div></button></div>`;
 }
 function viewGroups() {
@@ -1433,7 +1446,7 @@ function orderDetail(id) {
     <span class="k">دفع</span><span class="v">${money(c.paid)}</span>
     <span class="k"><b>الباقي</b></span><span class="v">${c.rest === null ? money(null) : c.rest < 0 ? `<span class="amt warn">له ${money(-c.rest)}</span>` : money(c.rest, c.rest > 0 ? 'amt bad' : 'amt ok')}</span>
   </div></div>
-  ${c.status !== 'cancelled' ? profitCard(o, c, g) : ''}
+  ${c.status !== 'cancelled' && canSeeProfit() ? profitCard(o, c, g) : ''}
   <div class="card list"><div class="row between"><b>دفعات الزبون</b><button class="btn primary sm" data-act="pay" data-id="${o.id}">${ico('cash')}دفعة</button></div>
     ${pays.length ? pays.map(t => `<div class="row between small"><span>${fmtD(t.date)} · ${esc(t.method || '')}${t.type === 'cust_refund' ? ' · إرجاع' : ''}</span><span class="row"><span class="amt ${t.type === 'cust_refund' ? 'warn' : 'ok'}">${t.type === 'cust_refund' ? '−' : '+'}${money(N(t.amount))}</span><button class="icon-btn" style="width:34px;height:34px" data-delpay="${t.id}" aria-label="حذف الدفعة">${ico('trash')}</button></span></div>`).join('') : '<p class="small muted">لم يدفع شيئًا بعد.</p>'}
   </div>
@@ -1455,6 +1468,15 @@ function statusTrack(o, c) {
     ${stages.map((s, i) => `<button class="tstop${i <= cur ? ' on' : ''}${i === cur ? ' cur' : ''}" data-setstatus="${s.k}" data-id="${o.id}" aria-pressed="${i === cur}"><span class="tdot">${i === cur ? plane : i < cur ? ico('check') : ''}</span><span class="tl">${s.l}</span></button>`).join('')}
   </div>
   <div class="row between"><span class="xs muted">${off ? 'الطلبية ملغاة. اضغطي مرحلة لإعادة تفعيلها.' : 'اضغطي على مرحلة لتحديث الحالة.'}</span>${off ? pill('cancelled') : `<button class="btn sm danger" data-setstatus="cancelled" data-id="${o.id}">إلغاء الطلبية</button>`}</div>`;
+}
+// the same path as a single order, for the whole group (cancelling stays per customer)
+function groupTrack(g) {
+  const stages = TB.STATUSES.filter(s => s.k !== 'cancelled'), cs = groupStatus(g.id), cur = stages.findIndex(s => s.k === cs);
+  const plane = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21 15.5v-1.8l-7.6-4.8V3.6a1.4 1.4 0 0 0-2.8 0v5.3L3 13.7v1.8l7.6-2.4v5.2l-2 1.5V21l3.4-1 3.4 1v-1.2l-2-1.5v-5.2z"/></svg>';
+  return `<div class="track" role="group" aria-label="مسار الطلبية">
+    <span class="tline"></span><span class="tprog" style="width:calc(80% * ${Math.max(cur, 0)} / ${stages.length - 1})"></span>
+    ${stages.map((s, i) => `<button class="tstop${i <= cur ? ' on' : ''}${i === cur ? ' cur' : ''}" data-gstatus="${s.k}" data-id="${g.id}" aria-pressed="${i === cur}"><span class="tdot">${i === cur ? plane : i < cur ? ico('check') : ''}</span><span class="tl">${s.l}</span></button>`).join('')}
+  </div><span class="xs muted">اضغطي على مرحلة لتحديث حالة كل زبائن الطلبية الجماعية.</span>`;
 }
 function profitCard(o, c, g) {
   const head = o.groupId
@@ -1509,7 +1531,22 @@ function openGroupSitePay(gid) {
     async v => { const n = clean(g); if (v) Object.assign(n, v); else { delete n.eurPaid; delete n.eurDate; } await put('groups', n);
       });
 }
+/* group orders share one date and one status; only cancelling stays per customer */
+function groupStatus(gid) {
+  const g = byId('groups', gid); if (g && g.status) return g.status;
+  const cnt = {}; S.orders.filter(o => o.groupId === gid && TB.st(o) !== 'cancelled').forEach(o => { const k = TB.st(o); cnt[k] = (cnt[k] || 0) + 1; });
+  return Object.keys(cnt).sort((x, y) => cnt[y] - cnt[x])[0] || 'new';
+}
+async function setGroupStatus(gid, s, alsoId) {
+  const g = byId('groups', gid); if (g && g.status !== s) { const n = clean(g); n.status = s; await put('groups', n); }
+  for (const o of S.orders.filter(x => x.groupId === gid && (TB.st(x) !== 'cancelled' || x.id === alsoId))) {
+    if (TB.st(o) === s && o.status === s) continue;
+    const m = clean(o); m.status = s; m.statusDate = TB.today(); if (s === 'delivered' && !m.deliveredAt) m.deliveredAt = TB.today(); await put('orders', m);
+  }
+}
 async function setStatus(id, s) {
+  const cur = byId('orders', id);
+  if (cur && cur.groupId && s !== 'cancelled') { await setGroupStatus(cur.groupId, s, id); toast('تم تحديث حالة الطلبية الجماعية كلها'); return; }
   const o = clean(byId('orders', id)); if (TB.st(o) === s && o.status === s) return;
   o.status = s; o.statusDate = TB.today();
   if (s === 'delivered' && !o.deliveredAt) o.deliveredAt = TB.today();
@@ -1526,7 +1563,7 @@ function openOrderForm(id, preset) {
   // postal fee: the default from settings for a single order, typed by hand for a group member
   if (!ex && F.postFee === undefined) F.postFee = F.groupId ? '' : (st.postFee ?? 130);
   if (F.euroRate === undefined || F.euroRate === '') F.euroRate = st.euroRate;
-  if (F.groupId) { const g = byId('groups', F.groupId); if (g) { F.currency = g.currency || F.currency; F.fxRate = g.fxRate; } }
+  if (F.groupId) { const g = byId('groups', F.groupId); if (g) { F.currency = g.currency || F.currency; F.fxRate = g.fxRate; F.date = g.date || F.date; if (!ex || TB.st(ex) !== 'cancelled') F.status = groupStatus(F.groupId); } }
   if (!F.items || !F.items.length) F.items = [{ name: '', price: '', qty: 1, link: '' }];
   { const pc = TB.productCost(F); F._total = F.items.some(i => i.price !== '' && i.price != null) ? String(pc.fx) : ''; F._link = (F.items.find(i => i.link) || {}).link || ''; F._names = F.items.map(i => i.name).filter(Boolean).join('، '); }
   if (!PLATFORMS.includes(F.platform)) F.platform = F.platform || 'Temu';
@@ -1580,7 +1617,7 @@ function liveBox(F) {
   const tmp = Object.assign({}, F); const S2 = { orders: S.orders.filter(x => x.id !== F.id).concat([tmp]), groups: S.groups, txns: S.txns };
   const c = TB.buildIndex(S2).calc[F.id];
   const pay = N(F._pay) || 0;
-  const sub = c.status === 'cancelled' ? 'ملغاة' : !c.complete ? 'ينقص: ' + c.missing.join('، ') : `${c.profit !== null ? 'ربحك ' + moneyT(c.profit) : 'الربح يظهر بعد الدفع بالأورو'}${pay || c.paid ? ` · الباقي ${moneyT(R2(c.rest - pay))}` : ''}`;
+  const sub = c.status === 'cancelled' ? 'ملغاة' : !c.complete ? 'ينقص: ' + c.missing.join('، ') : [canSeeProfit() ? (c.profit !== null ? 'ربحك ' + moneyT(c.profit) : 'الربح يظهر بعد الدفع بالأورو') : '', pay || c.paid ? `الباقي ${moneyT(R2(c.rest - pay))}` : ''].filter(Boolean).join(' · ');
   return `<div class="live" id="live"><div><div class="xs" style="opacity:.8">المطلوب من الزبون</div><div class="xs">${esc(sub)}</div></div><b>${c.due === null ? '—' : `<span class="num">${fmtN(c.due)}</span> دج`}</b></div>`;
 }
 function orderForm(F, ex) {
@@ -1612,7 +1649,7 @@ function orderForm(F, ex) {
       <div class="f"><label for="fComm">عمولتي (دج) *</label><input id="fComm" data-k="commission" inputmode="decimal" value="${esc(F.commission)}"></div>
       ${F.shipTo === 'direct' ? '<p class="xs muted" style="margin:0;grid-column:1/-1">تُرسل مباشرة للزبون: بدون توصيل وبدون ضريبة البريد.</p>' : `      <div class="f"><label for="fPost">ضريبة البريد (دج)</label><input id="fPost" data-k="postFee" inputmode="decimal" value="${esc(F.postFee ?? '')}" placeholder="0"><span class="hint">${g ? 'اكتبيها يدويًا لهذا الزبون' : 'يدفعها الزبون، ولا تدخل في الربح'}</span></div>`}
     </div>
-    ${!g ? (() => { const usd = F.payCur === 'USD', old = F._old || usd || (F.manualProfit != null && F.manualProfit !== '');
+    ${!canSeeProfit() ? '' : !g ? (() => { const usd = F.payCur === 'USD', old = F._old || usd || (F.manualProfit != null && F.manualProfit !== '');
       return `<div class="grid2"><div class="f"><label for="fEur">دفعت للموقع (${usd ? '$' : '€'})</label><input id="fEur" data-k="eurPaid" inputmode="decimal" value="${esc(F.eurPaid ?? '')}" placeholder="اتركه فارغًا إن لم تدفع بعد"></div><div class="f"><label for="fER">${usd ? 'سعر الدولار (دج)' : 'سعر الأورو (دج)'}</label><input id="fER" data-k="euroRate" inputmode="decimal" value="${esc(F.euroRate ?? '')}"></div></div>
       <label class="check"><input type="checkbox" id="fOld" ${old ? 'checked' : ''}><span>طلبية قديمة بطريقة حساب مختلفة</span></label>
       ${old ? `<div class="box" style="gap:8px"><div class="grid2"><div class="f"><label for="fPC">عملة الدفع للموقع</label><select id="fPC" data-k="payCur"><option value="EUR" ${usd ? '' : 'selected'}>€ أورو</option><option value="USD" ${usd ? 'selected' : ''}>$ دولار</option></select></div>
@@ -1621,8 +1658,10 @@ function orderForm(F, ex) {
     ${!ex ? `<div class="grid2"><div class="f"><label for="fPay">الزبون دفع الآن (دج)</label><input id="fPay" data-k="_pay" inputmode="decimal" value="${esc(F._pay)}"></div><div class="f"><label for="fM">طريقة الدفع</label><select id="fM" data-k="_method">${PAY_METHODS.map(m => `<option value="${m}" ${F._method === m ? 'selected' : ''}>${m}</option>`).join('')}</select></div></div>` : ''}
   </div>
   <div class="box"><div class="grid2">
-    <div class="f"><label for="fSt">الحالة</label><select id="fSt" data-k="status">${TB.STATUSES.map(s => `<option value="${s.k}" ${F.status === s.k ? 'selected' : ''}>${s.l}</option>`).join('')}</select></div>
-    <div class="f"><label for="fD">التاريخ</label><input id="fD" type="date" data-k="date" value="${esc(F.date)}"></div></div>
+    ${g ? `<div class="f"><label for="fSt">الحالة</label><select id="fSt" data-k="status">${[groupStatus(g.id), 'cancelled'].filter((v, i, x) => x.indexOf(v) === i).map(k => `<option value="${k}" ${F.status === k ? 'selected' : ''}>${TB.STATUS[k].l}</option>`).join('')}</select></div>
+    <div class="f"><label>التاريخ</label><div class="small" style="padding:10px 2px">${fmtD(g.date)}</div></div></div>
+    <p class="xs muted" style="margin:0">التاريخ والحالة مشتركان بين كل زبائن الطلبية الجماعية؛ غيّريهما من الطلبية الجماعية. يمكن فقط إلغاء طلبية هذا الزبون وحده.</p>` : `<div class="f"><label for="fSt">الحالة</label><select id="fSt" data-k="status">${TB.STATUSES.map(s => `<option value="${s.k}" ${F.status === s.k ? 'selected' : ''}>${s.l}</option>`).join('')}</select></div>
+    <div class="f"><label for="fD">التاريخ</label><input id="fD" type="date" data-k="date" value="${esc(F.date)}"></div></div>`}
     <div class="f"><label for="fN">ملاحظات</label><textarea id="fN" data-k="notes">${esc(F.notes || '')}</textarea></div>
   </div>
   ${liveBox(F)}`;
@@ -1635,7 +1674,7 @@ async function saveOrder(F, ex) {
   if (F._nc) {
     const p = TB.normPhone(F._nc.phone), dup = p.length >= 9 && S.customers.find(c => TB.normPhone(c.phone) === p);
     if (dup) { F.custId = dup.id; toast('الرقم مسجل للزبون ' + dup.name + '، رُبطت الطلبية بملفه', 3500); }
-    else { const c = { id: uid('c'), name: F._nc.name.trim(), phone: F._nc.phone.trim(), wilaya: F._nc.wilaya, commune: (F._nc.commune || '').trim(), social: (F._nc.social || '').trim(), notes: '' }; await put('customers', c); F.custId = c.id; }
+    else { const c = { id: uid('c'), ...(creator() ? { by: creator() } : {}), name: F._nc.name.trim(), phone: F._nc.phone.trim(), wilaya: F._nc.wilaya, commune: (F._nc.commune || '').trim(), social: (F._nc.social || '').trim(), notes: '' }; await put('customers', c); F.custId = c.id; }
   }
   if (F._new.length) {
     try { for (const im of F._new.slice()) { F.cart.push(await storeImage(im.blob)); F._new.shift(); } }
@@ -1646,6 +1685,7 @@ async function saveOrder(F, ex) {
   o.siteCode = (o.siteCode || '').trim(); if (o.shipTo !== 'direct') o.shipTo = 'me'; else { delete o.shipCost; delete o.postFee; }
   if (o.payCur !== 'USD' || o.groupId) delete o.payCur;
   if (N(o.manualProfit) === null || o.groupId) delete o.manualProfit; else o.manualProfit = N(o.manualProfit);
+  if (o.groupId) { const gg = byId('groups', o.groupId); if (gg) { o.date = gg.date || o.date; if (o.status !== 'cancelled') o.status = groupStatus(o.groupId); } }
   if (o.groupId) { delete o.eurPaid; delete o.euroRate; delete o.eurDate; }
   else if (N(o.eurPaid) !== null) { o.eurPaid = N(o.eurPaid); o.euroRate = N(o.euroRate); if (!o.eurDate) o.eurDate = o.date || TB.today(); }
   else { delete o.eurPaid; delete o.eurDate; }
@@ -1733,6 +1773,7 @@ function openCustomerForm(id) {
       if (!F.name) { toast('اكتب الاسم'); return; }
       const p = TB.normPhone(F.phone), dup = p.length >= 9 && S.customers.find(c => c.id !== F.id && TB.normPhone(c.phone) === p);
       if (dup) { toast('هذا الرقم مسجل للزبون ' + dup.name, 3500); return; }
+      if (!ex && creator()) F.by = creator();
       await put('customers', F); closeSheet(sh); toast('تم الحفظ'); if (!ex) openCustomer(F.id); }; } };
   openSheet(sh);
 }
@@ -1749,9 +1790,9 @@ function openGroupForm(id) {
     foot: `<button class="btn" data-close>إلغاء</button><button class="btn primary" data-save>حفظ</button>`,
     onOpen: el => { $('[data-save]', el).onclick = async () => {
       Object.assign(F, { name: $('#gN', el).value.trim(), date: $('#gD', el).value, currency: $('#gC', el).value, fxRate: $('#gR', el).value });
-      if (!ex) { F.createdAt = new Date().toISOString(); F.cart = []; }
+      if (!ex) { F.createdAt = new Date().toISOString(); F.cart = []; F.status = 'new'; if (creator()) F.by = creator(); }
       await put('groups', F);
-      if (ex) for (const o of S.orders.filter(x => x.groupId === F.id)) if (o.currency !== F.currency || o.fxRate !== F.fxRate) { const n = clean(o); n.currency = F.currency; n.fxRate = F.fxRate; await put('orders', n); }
+      if (ex) for (const o of S.orders.filter(x => x.groupId === F.id)) if (o.currency !== F.currency || o.fxRate !== F.fxRate || o.date !== F.date) { const n = clean(o); n.currency = F.currency; n.fxRate = F.fxRate; n.date = F.date; await put('orders', n); }
       closeSheet(sh); toast('تم الحفظ'); if (!ex) openGroup(F.id); }; } };
   openSheet(sh);
 }
@@ -1774,9 +1815,10 @@ function groupDetail(id) {
   const g = byId('groups', id); if (!g) return '';
   const t = TB.groupSummary(S, IDX, g), mem = S.orders.filter(o => o.groupId === id).sort(sortOrders).reverse();
   return `<div class="row between"><h3>${esc(g.name || 'طلبية جماعية')}</h3><span class="xs muted"><b class="num">${esc(g.no)}</b> · ${fmtD(g.date)}</span></div>
+  ${groupTrack(g)}
   <div class="card list"><b>صور السلة المشتركة</b>
     <div class="thumbs">${(g.cart || []).map((im, i) => `<div class="thumb"><img src="${esc(imgSrc(im))}" data-fid="${esc(im.fid || '')}" alt="" data-viewgimg="${g.id}" data-i="${i}"><button type="button" class="rm" data-rmgcart="${g.id}:${i}" aria-label="حذف الصورة">${ico('close')}</button></div>`).join('')}
-    ${imagesAllowed() && (g.cart || []).length < 8 ? `<label class="thumb add" for="gCart">${ico('camera')}<span>إضافة</span></label>` : ''}</div>
+    ${imagesAllowed() && (g.cart || []).length < 8 && canEdit(g) ? `<label class="thumb add" for="gCart">${ico('camera')}<span>إضافة</span></label>` : ''}</div>
     ${imagesAllowed() ? `<input id="gCart" type="file" accept="image/*" multiple hidden data-gcart="${g.id}">` : ''}
     <p class="xs muted" style="margin:0">تظهر هذه الصور داخل طلبية كل زبون في هذه الطلبية الجماعية.</p></div>
   ${t.issue ? `<div class="banner warn">ناقص: ${esc(t.issue)}</div>` : ''}
@@ -1784,15 +1826,14 @@ function groupDetail(id) {
     <span class="k">سعر البيع</span><span class="v"><span class="num">${esc(g.fxRate || '—')}</span> دج</span>
     <span class="k tot">المطلوب من الجميع</span><span class="v tot">${money(t.due)}</span><span class="k">دفعوا</span><span class="v">${money(t.paid)}</span>
     <span class="k"><b>الباقي</b></span><span class="v">${money(t.rest, t.rest > 0 ? 'amt bad' : '')}</span></div></div>
-  <div class="card list"><div class="row between"><b>الدفع للموقع وربحي</b><button class="btn ${N(g.eurPaid) !== null ? '' : 'primary'} sm" data-act="groupSitePay" data-id="${g.id}">${N(g.eurPaid) !== null ? ico('edit') + 'تعديل' : ico('cash') + 'سجّلت الدفع للموقع'}</button></div>
+  ${canSeeProfit() ? `  <div class="card list"><div class="row between"><b>الدفع للموقع وربحي</b><button class="btn ${N(g.eurPaid) !== null ? '' : 'primary'} sm" data-act="groupSitePay" data-id="${g.id}">${N(g.eurPaid) !== null ? ico('edit') + 'تعديل' : ico('cash') + 'سجّلت الدفع للموقع'}</button></div>
     ${N(g.eurPaid) !== null ? `<div class="kv"><span class="k">سعر الطلبيات للزبائن <span class="xs num">(${fmtN(t.usd)} × ${esc(g.fxRate)})</span></span><span class="v">${money(R2(t.usd * (N(g.fxRate) || 0)))}</span>
       <span class="k">− دفعت للموقع <span class="xs num">(${fmtN(N(g.eurPaid))} € × ${esc(g.euroRate)})</span></span><span class="v">${money(R2(N(g.eurPaid) * (N(g.euroRate) || 0)))}</span>
       <span class="k">+ العمولات</span><span class="v">${money(R2(mem.filter(o => TB.st(o) !== 'cancelled').reduce((a, o) => a + (IDX.calc[o.id].commission || 0), 0)))}</span>
       <span class="k tot">ربحي من الطلبية الجماعية</span><span class="v tot">${t.profitOk ? money(t.profit, t.profit < 0 ? 'amt bad' : 'amt ok') : money(null)}</span></div>`
-    : '<p class="small muted" style="margin:0">سجّل المبلغ الذي دفعته للموقع بالأورو عن الطلبية كاملة، فيُوزَّع على الزبائن حسب سعر منتج كل واحد.</p>'}</div>
+    : '<p class="small muted" style="margin:0">سجّل المبلغ الذي دفعته للموقع بالأورو عن الطلبية كاملة، فيُوزَّع على الزبائن حسب سعر منتج كل واحد.</p>'}</div>` : ''}
   <div class="row between"><b>الزبائن (${mem.length})</b><button class="btn primary sm" data-act="addMember" data-id="${g.id}">${ico('plus')}إضافة زبون</button></div>
   ${mem.length ? `<div class="list">${mem.map(memberCard).join('')}</div>` : '<p class="small muted">أضيفي زبائن هذه الطلبية الجماعية.</p>'}
-  ${mem.length ? `<div class="f"><label for="gAll">تغيير حالة الجميع</label><select id="gAll" data-groupstatus="${g.id}"><option value="">اختر…</option>${TB.STATUSES.filter(s => s.k !== 'cancelled').map(s => `<option value="${s.k}">${s.l}</option>`).join('')}</select></div>` : ''}
   <div class="row wrap"><button class="btn" data-act="editGroup" data-id="${g.id}">${ico('edit')}تعديل</button>${!mem.length ? `<button class="btn danger" data-act="delGroup" data-id="${g.id}">${ico('trash')}حذف</button>` : ''}</div>`;
 }
 
@@ -1800,7 +1841,7 @@ function groupDetail(id) {
 function openSettings() {
   const st = settings();
   const sh = { title: 'الإعدادات', form: true,
-    body: `<div class="box"><span class="box-t">طريقة حساب الربح (قيم جاهزة للطلبيات الجديدة)</span>
+    body: `<div class="box" ${canDelete() ? '' : 'hidden'}><span class="box-t">طريقة حساب الربح (قيم جاهزة للطلبيات الجديدة)</span>
       <p class="xs muted" style="margin:0">الربح = (سعر الموقع $ × سعر البيع) − (المدفوع € × سعر الأورو) + العمولة</p>
       <div class="grid2"><div class="f"><label for="sS">سعر البيع: 1$ = ? دج</label><input id="sS" inputmode="decimal" value="${esc(st.sellRate)}"></div>
       <div class="f"><label for="sE">سعر الأورو: 1€ = ? دج</label><input id="sE" inputmode="decimal" value="${esc(st.euroRate)}"></div>
@@ -1811,7 +1852,7 @@ function openSettings() {
       <button class="btn primary" data-savesettings>حفظ</button></div>
     <div class="box"><span class="box-t">اللغة / Langue</span><select id="sL" data-noi18n><option value="ar" ${I18N.lang() === 'ar' ? 'selected' : ''}>العربية</option><option value="fr" ${I18N.lang() === 'fr' ? 'selected' : ''}>Français</option></select>
       <p class="xs muted" style="margin:0" data-noi18n>${I18N.lang() === 'fr' ? 'Les factures, le message de remerciement et les rapports PDF restent en arabe.' : 'الفواتير وعبارة الشكر وتقارير PDF تبقى بالعربية.'}</p></div>
-    <div class="box"><span class="box-t">نسخة احتياطية</span><p class="small muted" style="margin:0">ملف فيه كل الطلبيات والزبائن والدفعات، تحتفظ به على هاتفك.</p>
+    <div class="box" ${canDelete() ? '' : 'hidden'}><span class="box-t">نسخة احتياطية</span><p class="small muted" style="margin:0">ملف فيه كل الطلبيات والزبائن والدفعات، تحتفظ به على هاتفك.</p>
       <div class="row wrap"><button class="btn" data-backup>حفظ نسخة</button><label class="btn" for="restore">استرجاع نسخة</label><input id="restore" type="file" accept=".json,application/json" hidden></div></div>
     <div class="box"><span class="box-t">الحساب</span><p class="small" style="margin:0">مسجّل الدخول بـ <b dir="ltr">${esc(me && me.email || '')}</b>${isOwner() ? ' (صاحبة التطبيق)' : ''}</p>
       <button class="btn" data-gate="logout">تسجيل الخروج</button></div>
@@ -2207,6 +2248,7 @@ document.addEventListener('click', e => {
   if ((b = t.closest('[data-rmgcart]'))) { const [gid, i] = b.dataset.rmgcart.split(':'); confirmDlg('حذف هذه الصورة من السلة المشتركة؟', 'حذف').then(async ok => { if (!ok) return; const g = clean(byId('groups', gid)); const im = (g.cart || []).splice(+i, 1)[0]; await put('groups', g); if (im && (im.fid || im.id)) dropImage(im.fid || im.id); }); return; }
   if ((b = t.closest('[data-viewimg]'))) { const o = byId('orders', b.dataset.viewimg); openImages(o, +b.dataset.i); return; }
   if ((b = t.closest('[data-setstatus]'))) { setStatus(b.dataset.id, b.dataset.setstatus); return; }
+  if ((b = t.closest('[data-gstatus]'))) { const s = b.dataset.gstatus; if (groupStatus(b.dataset.id) !== s || S.orders.some(o => o.groupId === b.dataset.id && TB.st(o) !== 'cancelled' && TB.st(o) !== s)) { setGroupStatus(b.dataset.id, s).then(() => toast('تم تحديث الحالة')); } return; }
   if ((b = t.closest('[data-delpay]'))) { const id = b.dataset.delpay; confirmDlg('حذف هذه الدفعة؟', 'حذف').then(ok => ok && del('txns', id)); return; }
   if ((b = t.closest('[data-copy]'))) { copyText(b.dataset.copy); return; }
   if ((b = t.closest('[data-act]'))) { ACT[b.dataset.act] && ACT[b.dataset.act](b); return; }
@@ -2226,7 +2268,7 @@ document.addEventListener('change', async e => {
   if (t.id === 'pmCard') { ui.pmCard = t.value; try { localStorage.setItem('tb_pm_card2', t.value); } catch (e) {} render(); return; }
   if (t.dataset.stickers) { const o = clean(byId('orders', t.dataset.stickers)); o.stickers = t.checked; put('orders', o); }
   if (t.dataset.groupstatus && t.value) { const s = t.value, mem = S.orders.filter(o => o.groupId === t.dataset.groupstatus && TB.st(o) !== 'cancelled');
-    if (await confirmDlg(`تغيير ${mem.length} طلبية إلى «${TB.STATUS[s].l}»؟`, 'تغيير')) { for (const o of mem) await setStatus(o.id, s); } else t.value = ''; }
+    if (await confirmDlg(`تغيير ${mem.length} طلبية إلى «${TB.STATUS[s].l}»؟`, 'تغيير')) { await setGroupStatus(t.dataset.groupstatus, s); toast('تم تحديث الحالة'); } else t.value = ''; }
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'oq') { ui.q = e.target.value; focusId = 'oq'; render(); }
@@ -2279,6 +2321,30 @@ $('.top-bg').style.backgroundImage = `url(${$('#banner').src})`;
     </defs></svg><span class="glow g1"></span><span class="glow g2"></span><span class="glow g3"></span>` +
     spots.map(([x, y, w, r, o, p, f, d], i) => one(p, f).replace('<svg ', `<svg style="left:${x}%;top:${y}%;width:${w}px;--r:${r}deg;--o:${o};--d:${d}s;--fd:${(1.8 + (i % 3) * .5).toFixed(1)}s;--dx:${i % 2 ? -18 : 16}px;--dy:${i % 3 ? -22 : 14}px" `)).join('');
 })();
+/* ========== hide what the current user may not use (in this version nothing is hidden) ========== */
+const PERM_SEL = '[data-act],[data-delpay],[data-rmcart],[data-rmgcart],[data-setstatus],[data-gstatus],[data-groupstatus],[data-gcart]';
+function permOK(el) {
+  const act = el.dataset.act, id = el.dataset.id;
+  if (el.matches('[data-act^="del"],[data-delpay],[data-rmcart],[data-rmgcart],[data-act="clearDemo"],[data-act="refund"]')) return canDelete();
+  if (el.hasAttribute('data-setstatus')) { const o = byId('orders', id); return canEdit(o) && (!o || !o.groupId || canEdit(byId('groups', o.groupId))); }
+  if (['editOrder', 'pay', 'sitePay'].includes(act)) return canEdit(byId('orders', id));
+  if (act === 'editCustomer') return canEdit(byId('customers', id));
+  if (['editGroup', 'addMember', 'groupSitePay'].includes(act)) return canEdit(byId('groups', id));
+  if (el.dataset.groupstatus) return canEdit(byId('groups', el.dataset.groupstatus));
+  if (el.hasAttribute('data-gstatus')) return canEdit(byId('groups', id));
+  if (el.dataset.gcart) return canEdit(byId('groups', el.dataset.gcart));
+  return true;
+}
+function applyPerms(root) {
+  if (canDelete() && canEdit(null)) return; // full access
+  const els = root.matches && root.matches(PERM_SEL) ? [root] : [];
+  if (root.querySelectorAll) els.push(...root.querySelectorAll(PERM_SEL));
+  els.forEach(el => { if (permOK(el)) return; if (el.hasAttribute('data-setstatus') || el.hasAttribute('data-gstatus')) el.disabled = true; else el.remove(); });
+}
+new MutationObserver(ms => { for (const m of ms) m.addedNodes.forEach(n => { if (n.nodeType === 1) applyPerms(n); }); }).observe(document.body, { childList: true, subtree: true });
+// last line of defence if a button slips through
+document.addEventListener('click', e => { const el = e.target.closest && e.target.closest(PERM_SEL); if (el && !permOK(el)) { e.stopImmediatePropagation(); e.preventDefault(); toast('ليست لديك صلاحية لهذا'); } }, true);
+
 /* ========== phone back button: closes the open window first, then goes back to the home tab, and on the home tab asks for a second press before leaving ========== */
 (function backButton() {
   if (!history.pushState) return;
